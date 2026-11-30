@@ -58,6 +58,8 @@ static ClientInfo clientFromJson(const QJsonObject &c)
     const QJsonObject guest = c.value("guest").toObject();
     if (!info.hasProfile && guest.value("banner").isDouble())
         info.guestBanner = std::clamp(guest.value("banner").toInt(), 0, GuestBannerCount - 1);
+    if (!info.hasProfile && guest.value("avatar").isDouble())
+        info.guestAvatar = std::clamp(guest.value("avatar").toInt(), 0, GuestAvatarCount - 1);
     return info;
 }
 
@@ -482,8 +484,8 @@ QVariantMap ConnectionHandler::clientCard(int clid) const
     if (!c)
         return {};
     return {{"clid", c->clid}, {"nickname", c->nickname}, {"name", c->shownName()}, {"uid", c->uid}, {"identity", c->identity},
-            {"me", c->clid == m_ownClid}, {"pingMs", c->pingMs}, {"avatar", c->avatar}, {"description", c->description},
-            {"color", c->color}, {"mediaTag", c->mediaTag}, {"guestBanner", c->guestBanner}};
+            {"me", c->clid == m_ownClid}, {"pingMs", c->pingMs}, {"avatar", c->shownAvatar()}, {"description", c->description},
+            {"color", c->color}, {"mediaTag", c->mediaTag}, {"guestBanner", c->guestBanner}, {"guestAvatar", c->guestAvatar}};
 }
 
 QVariantMap ConnectionHandler::ownProfile() const
@@ -493,7 +495,7 @@ QVariantMap ConnectionHandler::ownProfile() const
         return {};
     return {{"nickname", c->nickname}, {"hasProfile", c->hasProfile}, {"displayName", c->displayName},
             {"color", c->color}, {"description", c->description}, {"avatar", c->avatar},
-            {"clid", c->clid}, {"mediaTag", c->mediaTag}, {"guestBanner", c->guestBanner}};
+            {"clid", c->clid}, {"mediaTag", c->mediaTag}, {"guestBanner", c->guestBanner}, {"guestAvatar", c->guestAvatar}};
 }
 
 int ConnectionHandler::ownChannel() const
@@ -548,8 +550,8 @@ QVariantList ConnectionHandler::tree() const
             streamCount += streams.size();
             clientList.append(QVariantMap{{"clid", c.clid}, {"nickname", c.nickname}, {"name", c.shownName()}, {"uid", c.uid}, {"identity", c.identity},
                                           {"me", c.clid == m_ownClid}, {"streams", streams}, {"pingMs", c.pingMs},
-                                          {"avatar", c.avatar}, {"description", c.description}, {"color", c.color},
-                                          {"mediaTag", c.mediaTag}, {"guestBanner", c.guestBanner}});
+                                          {"avatar", c.shownAvatar()}, {"description", c.description}, {"color", c.color},
+                                          {"mediaTag", c.mediaTag}, {"guestBanner", c.guestBanner}, {"guestAvatar", c.guestAvatar}});
         }
         out.append(QVariantMap{{"cid", ch.cid}, {"name", ch.name}, {"description", ch.description},
                                {"current", ch.cid == own}, {"streamCount", streamCount}, {"clients", clientList}});

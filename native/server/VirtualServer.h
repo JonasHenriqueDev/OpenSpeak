@@ -100,7 +100,8 @@ private:
         qint64 drawAt = 0;
         double chatTokens = -1; // balde do `chatsend` (-1 = cheio)
         qint64 chatAt = 0;
-        int guestBanner = 0; // sorteado na entrada; só vale sem perfil
+        int guestBanner = 0; // sorteados na entrada; só valem sem perfil
+        int guestAvatar = 0;
     };
     struct ChatMessage {
         QJsonObject message; // o que vai para os clientes (sem a imagem)

@@ -177,7 +177,7 @@ private slots:
 
     void guestGetsRandomLookUntilClaimingProfile()
     {
-        QSet<int> banners;
+        QSet<int> banners, avatars;
         for (int i = 0; i < 40; ++i) {
             const int clid = server->connect();
             const QJsonObject view = server->handle(clid, "login", {{"nickname", QStringLiteral("g%1").arg(i)}, {"uid", "u"}});
@@ -188,9 +188,13 @@ private slots:
                 const int banner = c.value("guest").toObject().value("banner").toInt(-1);
                 QVERIFY(banner >= 0 && banner < GuestBannerCount);
                 banners.insert(banner);
+                const int avatar = c.value("guest").toObject().value("avatar").toInt(-1);
+                QVERIFY(avatar >= 0 && avatar < GuestAvatarCount);
+                avatars.insert(avatar);
             }
         }
         QVERIFY2(banners.size() > 1, "o banner é sorteado");
+        QVERIFY2(avatars.size() > 1, "a foto é sorteada");
 
         const int jonas = login("Jonas"), other = login("other");
         server->handle(jonas, "setprofilepassword", {{"password", "segredo"}});

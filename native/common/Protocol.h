@@ -82,6 +82,7 @@ constexpr int ChatRatePerSec = 1; // depois, uma por segundo
 /// publicClient.guest {banner, ...}; a arte vem embutida no app (scripts/gen_guest_art.py),
 /// então só o número viaja. Quem tem perfil nunca recebe `guest`.
 constexpr int GuestBannerCount = 8;
+constexpr int GuestAvatarCount = 12;
 
 /// clid reservado do servidor como par WebRTC nos streams SFU (`streamsignaling`/`peerClid`).
 constexpr int RelayClid = 0;

@@ -61,7 +61,8 @@ Popup {
         Avatar {
             Layout.topMargin: root.bannerSource ? -44 : 0
             source: root.person.avatar || ""
-            animatedSource: root.media.avatarAnimated || ""
+            animatedSource: root.media.avatarAnimated
+                || (root.person.guestAvatar >= 0 ? "qrc:/guest/avatar-" + root.person.guestAvatar + ".gif" : "")
             name: root.person.name || ""
             size: 72
         }

@@ -36,9 +36,15 @@ struct ClientInfo {
     QString avatar; // data URL
     QString mediaTag; // banner: vazio = sem mídia para baixar
     int guestBanner = -1; // sem perfil: banner sorteado pelo servidor (qrc:/guest/banner-N.gif)
+    int guestAvatar = -1; // sem perfil: foto sorteada (qrc:/guest/avatar-N.png, animada em .gif)
 
     /// Nome que a sala mostra: o de exibição do perfil ou o apelido.
     QString shownName() const { return displayName.isEmpty() ? nickname : displayName; }
+    /// Foto que a sala mostra: a do perfil ou, sem perfil, a capa da sorteada.
+    QString shownAvatar() const
+    {
+        return !avatar.isEmpty() || guestAvatar < 0 ? avatar : QStringLiteral("qrc:/guest/avatar-%1.png").arg(guestAvatar);
+    }
 };
 
 struct StreamQuality {

@@ -212,6 +212,33 @@ private slots:
         QVERIFY(claimed.value("guest").isNull()); // quem tem perfil não muda
     }
 
+    void panelTogglesChatAndGuestLookLive()
+    {
+        const int a = login("a"), b = login("b");
+        server->handle(a, "chatsend", {{"text", "antes"}});
+        server->setFeatures({.textChat = false, .guestLook = true});
+        const QJsonArray caps = notes(b, "notifyserverupdated").last().value("server").toObject().value("capabilityExtensions").toArray();
+        QVERIFY(!caps.contains(CapTextChat));
+        QVERIFY(caps.contains(CapStreamDraw));
+        QCOMPARE(expectError(a, "chatsend", {{"text", "oi"}}), rc::PermissionDenied);
+        QCOMPARE(expectError(a, "chathistory", {}), rc::PermissionDenied);
+        QVERIFY(!server->handle(a, "sync", {}).value("server").toObject().value("capabilityExtensions").toArray().contains(CapTextChat));
+
+        server->setFeatures({.textChat = true, .guestLook = true});
+        QVERIFY(notes(b, "notifyserverupdated").last().value("server").toObject().value("capabilityExtensions").toArray().contains(CapTextChat));
+        QCOMPARE(server->handle(a, "chathistory", {}).value("messages").toArray().size(), 1); // guardou
+
+        const int before = notes(b, "notifyclientupdated").size();
+        server->setFeatures({.textChat = true, .guestLook = false});
+        const auto updates = notes(b, "notifyclientupdated").mid(before);
+        QCOMPARE(updates.size(), 2); // a e b, sem perfil
+        QVERIFY(updates.first().value("client").toObject().value("guest").isNull());
+        QVERIFY(server->handle(a, "chatsend", {{"text", "sem cor"}}).value("message").toObject().value("color").toString().isEmpty());
+        const int notices = int(inbox.value(b).size());
+        server->setFeatures({.textChat = true, .guestLook = false}); // igual: nada a avisar
+        QCOMPARE(int(inbox.value(b).size()), notices);
+    }
+
     void profileNicknameCannotChangeOrBeTaken()
     {
         const int jonas = login("Jonas");

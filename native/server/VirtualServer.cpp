@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace openspeak {
 
@@ -373,9 +374,8 @@ QJsonObject VirtualServer::cmdClientLog(Client &client, const QJsonObject &args)
     return {};
 }
 
-QJsonObject VirtualServer::view(const Client &client) const
+QJsonArray VirtualServer::capabilities() const
 {
-    QJsonArray channels, clients, streams;
     // P2P só sem relay: com o relay, as transmissões vão todas pelo servidor.
     QJsonArray caps;
     if (!m_relay)
@@ -390,7 +390,29 @@ QJsonObject VirtualServer::view(const Client &client) const
         caps.append(CapStreamLayerPause);
     }
     caps.append(CapStreamDraw);
-    caps.append(CapTextChat);
+    if (m_features.textChat)
+        caps.append(CapTextChat);
+    return caps;
+}
+
+void VirtualServer::setFeatures(const Features &features)
+{
+    if (features == m_features)
+        return;
+    const Features old = std::exchange(m_features, features);
+    if (old.textChat != features.textChat)
+        broadcast(QStringLiteral("notifyserverupdated"),
+                  {{"server", QJsonObject{{"name", m_name}, {"capabilityExtensions", capabilities()}}}});
+    if (old.guestLook != features.guestLook)
+        for (const auto &[id, c] : m_clients)
+            if (c.loggedIn && c.profile.isEmpty())
+                broadcast(QStringLiteral("notifyclientupdated"), {{"client", publicClient(c)}});
+}
+
+QJsonObject VirtualServer::view(const Client &client) const
+{
+    QJsonArray channels, clients, streams;
+    const QJsonArray caps = capabilities();
     for (const auto &[cid, ch] : m_channels)
         channels.append(QJsonObject{{"cid", ch.cid}, {"order", ch.order}, {"name", ch.name}, {"description", ch.description}});
     for (const auto &[id, c] : m_clients)
@@ -831,6 +853,7 @@ bool VirtualServer::takeDrawToken(Client &c)
 // aqui e cada cliente baixa com `chatimage` (o histórico não a repete).
 QJsonObject VirtualServer::cmdChatSend(Client &client, const QJsonObject &args)
 {
+    requireTextChat();
     QString text = args.value("text").toString();
     // Mantém quebras de linha e tabulação; tira os outros caracteres de controle.
     static const QRegularExpression control(QStringLiteral("[\\x00-\\x08\\x0b-\\x1f\\x7f]"));
@@ -877,6 +900,7 @@ QJsonObject VirtualServer::cmdChatSend(Client &client, const QJsonObject &args)
 
 QJsonObject VirtualServer::cmdChatHistory(Client &, const QJsonObject &)
 {
+    requireTextChat();
     QJsonArray messages;
     for (const auto &m : m_chat)
         messages.append(m.message);
@@ -885,11 +909,18 @@ QJsonObject VirtualServer::cmdChatHistory(Client &, const QJsonObject &)
 
 QJsonObject VirtualServer::cmdChatImage(Client &, const QJsonObject &args)
 {
+    requireTextChat();
     const int id = args.value("id").toInt();
     for (const auto &m : m_chat)
         if (m.message.value("id").toInt() == id && !m.image.isEmpty())
             return {{"id", id}, {"image", m.image}};
     fail(rc::InvalidArgs, QStringLiteral("imagem expirada"));
+}
+
+void VirtualServer::requireTextChat() const
+{
+    if (!m_features.textChat)
+        fail(rc::PermissionDenied, QStringLiteral("O chat está desligado neste servidor."));
 }
 
 /// Balde de fichas: ChatBurst seguidas, depois ChatRatePerSec por segundo.
@@ -1047,7 +1078,7 @@ QString VirtualServer::shownName(const Client &c) const
 QString VirtualServer::nameColor(const Client &c) const
 {
     const ProfileStore::Profile *profile = c.profile.isEmpty() ? nullptr : m_profiles.find(c.nickname);
-    return profile ? profile->color : c.guestColor;
+    return profile ? profile->color : m_features.guestLook ? c.guestColor : QString();
 }
 
 QJsonObject VirtualServer::publicClient(const Client &c) const
@@ -1063,7 +1094,7 @@ QJsonObject VirtualServer::publicClient(const Client &c) const
             {"description", profile ? profile->description : QString()},
             {"avatar", profile ? profile->avatar : QString()},
             {"mediaTag", profile ? profile->mediaTag : QString()},
-            {"guest", profile ? QJsonValue(QJsonValue::Null) : QJsonValue(QJsonObject{{"banner", c.guestBanner}, {"avatar", c.guestAvatar}, {"color", c.guestColor}})}};
+            {"guest", profile || !m_features.guestLook ? QJsonValue(QJsonValue::Null) : QJsonValue(QJsonObject{{"banner", c.guestBanner}, {"avatar", c.guestAvatar}, {"color", c.guestColor}})}};
 }
 
 QJsonObject VirtualServer::publicStream(const Stream &s) const

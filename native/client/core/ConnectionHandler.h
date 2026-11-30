@@ -86,7 +86,7 @@ class ConnectionHandler : public QObject {
     Q_PROPERTY(bool hasStreamingSFU READ hasStreamingSFU NOTIFY connectionChanged)
     Q_PROPERTY(bool hasProfiles READ hasProfiles NOTIFY connectionChanged)
     Q_PROPERTY(bool hasProfileMedia READ hasProfileMedia NOTIFY connectionChanged)
-    Q_PROPERTY(bool hasTextChat READ hasTextChat NOTIFY connectionChanged)
+    Q_PROPERTY(bool hasTextChat READ hasTextChat NOTIFY capabilitiesChanged)
     Q_PROPERTY(openspeak::ChatModel *chat READ chat CONSTANT)
     Q_PROPERTY(bool profilePasswordRequired READ profilePasswordRequired NOTIFY connectionChanged)
     Q_PROPERTY(QVariantMap ownProfile READ ownProfile NOTIFY changed)
@@ -193,6 +193,8 @@ signals:
     void profileResult(const QString &action, bool ok, const QString &error);
     void profileMediaReady(int clid, const QString &tag, const QVariantMap &media);
     void chatSendResult(bool ok, const QString &error);
+    /// As capacidades do servidor mudaram (login, ou o painel ligou/desligou algo ao vivo).
+    void capabilitiesChanged();
     /// Mensagem nova de outra pessoa (para o contador de não lidas e o som).
     void chatMessageReceived(int clid, const QString &name, const QString &text);
 

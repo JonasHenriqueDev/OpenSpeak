@@ -79,6 +79,16 @@ public:
     void setProfilesFile(const QString &file) { m_profiles.setFile(file); }
     /// Relógio dos bloqueios por tentativas erradas (testes).
     void setProfileClock(std::function<qint64()> now) { m_profiles = ProfileStore(std::move(now)); }
+    /// Funções que o painel (monitor) liga e desliga sem reiniciar. Mudou: avisa todo
+    /// mundo na hora (`notifyserverupdated` com as capacidades novas; visual sorteado
+    /// some ou volta com `notifyclientupdated`).
+    struct Features {
+        bool textChat = true;  // TEXT_CHAT
+        bool guestLook = true; // banner, foto e cor sorteados para quem não tem perfil
+        bool operator==(const Features &) const = default;
+    };
+    void setFeatures(const Features &features);
+    Features features() const { return m_features; }
     /// Habilita CLIENT_LOGS: cada `clientlog` chega aqui (apelido, clid, versão do app, linhas).
     using ClientLogFn = std::function<void(const QString &nickname, int clid, const QString &version, const QStringList &lines)>;
     void setClientLogSink(ClientLogFn sink) { m_clientLog = std::move(sink); }
@@ -174,6 +184,7 @@ private:
     QJsonObject cmdChatHistory(Client &, const QJsonObject &);
     QJsonObject cmdChatImage(Client &, const QJsonObject &);
     bool takeChatToken(Client &c);
+    void requireTextChat() const;
 
     void applyConfig(Stream &s, const QJsonObject &args);
     Stream &stream(const QJsonValue &id);
@@ -184,6 +195,7 @@ private:
     void detachFromStreams(const Client &c, LeaveReason reason);
     void notifyAttendees(const Stream &s);
     QJsonObject view(const Client &c) const;
+    QJsonArray capabilities() const;
     /// Presença mudou (away): o cliente e os streams dele, que aparecem pausados.
     void broadcastPresence(const Client &c);
     bool isSfu(const Stream &s) const { return m_relay && s.mode == int(StreamMode::SFU); }
@@ -212,6 +224,7 @@ private:
     std::map<int, Client> m_clients;
     std::map<int, Channel> m_channels;
     std::map<QString, Stream> m_streams;
+    Features m_features;
     std::deque<ChatMessage> m_chat;
     qint64 m_chatImageBytes = 0;
     int m_nextChatId = 1;

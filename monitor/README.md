@@ -96,6 +96,17 @@ ler esse arquivo: rode os dois serviços com o mesmo usuário ou grupo `openspea
 A troca exige o cabeçalho `X-OpenSpeak-Monitor` e a mesma origem, para que outro
 site não aproveite o Basic Auth em cache.
 
+## Funções do servidor
+
+O painel **Funções do servidor** liga e desliga o **chat de texto** e o **visual
+sorteado** (foto e banner em GIF e cor do nome para quem entra sem perfil). O monitor
+grava `{"textChat": bool, "guestLook": bool}` em `OPENSPEAK_FEATURES_FILE` (padrão
+`/var/lib/openspeak-monitor/server-features.json`, `0640`) de forma atômica; o
+`openspeak-server`, com a mesma variável no drop-in `monitor.conf`, relê o arquivo a
+cada 2 s e avisa os apps conectados na hora (o botão do chat some ou volta sem
+reconectar). Sem o arquivo, tudo fica ligado. Como na senha, a gravação exige o
+cabeçalho `X-OpenSpeak-Monitor` e a mesma origem.
+
 ## Alertas
 
 O monitor envia notificações pelo [ntfy](https://ntfy.sh) quando `NTFY_TOPIC` está

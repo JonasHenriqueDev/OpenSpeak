@@ -5,6 +5,8 @@
 //                    [--rtc-port 10000] [--public-ip <ip>] [--no-sfu]
 //   OPENSPEAK_PASSWORD=<senha> exige a senha no login (servidor privado);
 //   OPENSPEAK_PASSWORD_FILE=<arquivo> lê a senha dele a cada login (o monitor troca a senha ali).
+//   OPENSPEAK_FEATURES_FILE=<arquivo> JSON {"textChat","guestLook"} que o monitor grava para ligar e
+//   desligar o chat e o visual sorteado sem reiniciar (relido a cada 2 s; ausente = tudo ligado).
 //   OPENSPEAK_PROFILES_FILE=<arquivo> guarda os perfis (padrão: profiles.json na pasta de dados do usuário).
 //   OPENSPEAK_LOG_DIR=<pasta> guarda os registros do servidor e dos clientes (CLIENT_LOGS)
 //   (padrão: logs/ na pasta de dados do usuário; "off" desliga). Mantém 14 dias.
@@ -113,6 +115,7 @@ int main(int argc, char *argv[])
     // Pela variável de ambiente, não por argumento: a linha de comando aparece no `ps`.
     options.password = qEnvironmentVariable("OPENSPEAK_PASSWORD");
     options.passwordFile = qEnvironmentVariable("OPENSPEAK_PASSWORD_FILE");
+    options.featuresFile = qEnvironmentVariable("OPENSPEAK_FEATURES_FILE");
     options.profilesFile = qEnvironmentVariable("OPENSPEAK_PROFILES_FILE");
     if (options.profilesFile.isEmpty())
         options.profilesFile = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath(QStringLiteral("profiles.json"));
@@ -139,6 +142,8 @@ int main(int argc, char *argv[])
         qInfo().noquote() << QStringLiteral("[openspeak] login do Discord: app %1").arg(options.discordClientId);
     if (!options.passwordFile.isEmpty())
         qInfo().noquote() << QStringLiteral("[openspeak] senha do servidor em %1 (relida a cada login)").arg(options.passwordFile);
+    if (!options.featuresFile.isEmpty())
+        qInfo().noquote() << QStringLiteral("[openspeak] funções ligáveis pelo painel em %1").arg(options.featuresFile);
     else
         qInfo().noquote() << (options.password.isEmpty() ? QStringLiteral("[openspeak] servidor aberto (sem OPENSPEAK_PASSWORD)")
                                                          : QStringLiteral("[openspeak] servidor privado: login exige senha"));

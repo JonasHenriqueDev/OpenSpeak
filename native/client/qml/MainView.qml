@@ -40,11 +40,11 @@ Rectangle {
             if (!root.chatOpen || !Qt.application.active)
                 root.chatUnread += 1
         }
-        function onConnectionChanged() {
-            if (!Server.connected || !Server.hasTextChat) {
+        // Desconectou ou o painel desligou o chat: fecha e zera o contador na hora.
+        function onCapabilitiesChanged() {
+            if (!Server.hasTextChat) {
                 root.chatUnread = 0
-                if (!Server.hasTextChat)
-                    root.chatOpen = false
+                root.chatOpen = false
             }
         }
     }

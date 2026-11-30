@@ -132,6 +132,24 @@ class MonitoringTests(unittest.TestCase):
             finally:
                 monitor.PASSWORD_FILE = original
 
+    def test_features_default_on_and_validated(self):
+        with tempfile.TemporaryDirectory() as folder:
+            original = monitor.FEATURES_FILE
+            monitor.FEATURES_FILE = Path(folder) / 'server-features.json'
+            try:
+                self.assertEqual(monitor.read_features(), {'textChat': True, 'guestLook': True})
+                self.assertEqual(monitor.write_features({'textChat': False}), {'textChat': False, 'guestLook': True})
+                self.assertEqual(json.loads(monitor.FEATURES_FILE.read_text(encoding='utf-8')),
+                                 {'textChat': False, 'guestLook': True})
+                for bad in ({}, None, {'textChat': 'nao'}, {'outra': True}, ['textChat']):
+                    with self.assertRaises(ValueError):
+                        monitor.write_features(bad)
+                self.assertEqual(monitor.read_features()['textChat'], False)
+                monitor.FEATURES_FILE.write_text('lixo', encoding='utf-8')
+                self.assertEqual(monitor.read_features(), {'textChat': True, 'guestLook': True})
+            finally:
+                monitor.FEATURES_FILE = original
+
     def test_monthly_egress_projection(self):
         tz = monitor.TZ
         started = monitor.dt.datetime(2026, 10, 1, tzinfo=tz).isoformat()

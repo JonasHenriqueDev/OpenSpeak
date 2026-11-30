@@ -222,6 +222,7 @@ void ConnectionHandler::applyView(const QJsonObject &d)
         m_loggedIn = true;
         if (!wasLoggedIn) emit connectionChanged();
         emit changed();
+        emit capabilitiesChanged();
         if (hasTextChat())
             loadChatHistory();
         else
@@ -575,6 +576,19 @@ void ConnectionHandler::onNotification(const QString &cmd, const QJsonObject &ar
         }
         return;
     }
+    if (cmd == QLatin1String("notifyserverupdated")) {
+        // O painel ligou/desligou uma função: o chat aparece ou some na hora.
+        const bool hadChat = hasTextChat();
+        m_capabilities.clear();
+        for (const QJsonValue &v : args.value("server").toObject().value("capabilityExtensions").toArray())
+            m_capabilities.append(v.toString());
+        if (hasTextChat() && !hadChat)
+            loadChatHistory();
+        else if (!hasTextChat())
+            m_chat.clear();
+        emit capabilitiesChanged();
+        return;
+    }
     if (cmd == QLatin1String("notifychatmessage")) {
         const QJsonObject m = args.value("message").toObject();
         if (m_chat.append(m) && m.value("clid").toInt() != m_ownClid)
@@ -633,6 +647,8 @@ void ConnectionHandler::reset()
     m_clients.clear();
     m_streams.clear();
     m_chat.clear();
+    m_capabilities.clear();
+    emit capabilitiesChanged();
     emit connectionChanged();
     emit changed();
 }

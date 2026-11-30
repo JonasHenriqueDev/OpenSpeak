@@ -41,6 +41,12 @@ ServerHost::ServerHost(Options options, QObject *parent)
 {
     m_server.setPassword(currentPassword());
     m_server.setProfilesFile(m_options.profilesFile);
+    if (!m_options.featuresFile.isEmpty()) {
+        reloadFeatures();
+        m_featuresPoll.setInterval(2'000);
+        connect(&m_featuresPoll, &QTimer::timeout, this, &ServerHost::reloadFeatures);
+        m_featuresPoll.start();
+    }
     if (LogStore *logs = m_options.logs) {
         m_server.setClientLogSink([logs](const QString &nickname, int clid, const QString &version, const QStringList &lines) {
             logs->appendClient(nickname, clid, version, lines);
@@ -289,6 +295,22 @@ QString ServerHost::currentPassword() const
             return QString::fromUtf8(file.readLine(1024)).trimmed();
     }
     return m_options.password;
+}
+
+void ServerHost::reloadFeatures()
+{
+    // Arquivo ausente ou ilegível vale como "tudo ligado": o padrão de quem nunca mexeu no painel.
+    VirtualServer::Features features;
+    QFile file(m_options.featuresFile);
+    if (file.open(QIODevice::ReadOnly)) {
+        const QJsonObject json = QJsonDocument::fromJson(file.read(4096)).object();
+        features.textChat = json.value("textChat").toBool(true);
+        features.guestLook = json.value("guestLook").toBool(true);
+    }
+    if (!(features == m_server.features()))
+        qCInfo(lcServer).noquote() << QStringLiteral("funções do painel: chat %1, visual sorteado %2")
+                                          .arg(features.textChat ? "ligado" : "desligado", features.guestLook ? "ligado" : "desligado");
+    m_server.setFeatures(features);
 }
 
 quint16 ServerHost::port() const { return m_tcp ? m_tcp->serverPort() : 0; }

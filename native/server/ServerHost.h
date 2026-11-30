@@ -36,6 +36,9 @@ public:
         QString password;     // exigida no login (vazia = servidor aberto)
         QString passwordFile; // se existir, vale no lugar de `password` (o monitor troca a senha nele)
         QString profilesFile; // JSON dos perfis (vazio = só na memória)
+        /// JSON {"textChat": bool, "guestLook": bool} que o monitor grava; relido a cada
+        /// 2 s, sem reiniciar. Vazio ou ausente = tudo ligado.
+        QString featuresFile;
         LogStore *logs = nullptr; // guarda os registros dos clientes (CLIENT_LOGS); nulo = não guarda
     };
 
@@ -59,6 +62,7 @@ private:
     QString currentPassword() const;
     void heartbeat();
     void writeMonitoringSnapshot();
+    void reloadFeatures();
     void sendLiveWebhook();
     QJsonObject liveSnapshot() const;
     void sampleMediaRate();
@@ -90,6 +94,7 @@ private:
     QTimer m_heartbeat;
     QTimer m_logPrune;
     QTimer m_monitoring;
+    QTimer m_featuresPoll;
     QString m_monitoringFile;
     quint64 m_signalingRx = 0, m_signalingTx = 0;
     quint64 m_mediaTx = 0; // espectadores por WebSocket (SfuWsViewer)

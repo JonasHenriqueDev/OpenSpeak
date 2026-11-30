@@ -4,6 +4,7 @@
 // aplica privacidade/limites e repassa `streamsignaling` entre os pares.
 // No modo SFU a mídia é do StreamRelay injetado (clid 0 na sinalização).
 
+#include "ChatStore.h"
 #include "ProfileStore.h"
 #include "Protocol.h"
 #include "StreamRelay.h"
@@ -92,6 +93,10 @@ public:
     /// Habilita CLIENT_LOGS: cada `clientlog` chega aqui (apelido, clid, versão do app, linhas).
     using ClientLogFn = std::function<void(const QString &nickname, int clid, const QString &version, const QStringList &lines)>;
     void setClientLogSink(ClientLogFn sink) { m_clientLog = std::move(sink); }
+    /// Pasta onde o chat fica salvo (vazia = só na memória, some ao reiniciar).
+    void setChatDir(const QString &dir) { m_chatStore.setDir(dir); }
+    /// Ações do painel sobre o chat: [{seq, action: delete|pin|unpin, id, time}].
+    void applyChatModeration(const QJsonArray &actions);
 
 private:
     struct Client {
@@ -113,10 +118,6 @@ private:
         int guestBanner = 0; // sorteados na entrada; só valem sem perfil
         int guestAvatar = 0;
         QString guestColor;
-    };
-    struct ChatMessage {
-        QJsonObject message; // o que vai para os clientes (sem a imagem)
-        QByteArray image;    // data URL (ASCII); vazia = sem imagem ou já expirada
     };
     struct Channel {
         int cid = 0;
@@ -185,6 +186,13 @@ private:
     QJsonObject cmdChatImage(Client &, const QJsonObject &);
     bool takeChatToken(Client &c);
     void requireTextChat() const;
+    QJsonObject cmdChatEdit(Client &, const QJsonObject &);
+    QJsonObject cmdChatDelete(Client &, const QJsonObject &);
+    QJsonObject cmdChatPin(Client &, const QJsonObject &);
+    /// A mensagem existe e é de quem pede (uid + apelido); senão lança CommandError.
+    const ChatStore::Entry &ownChatMessage(const Client &client, const QJsonValue &id) const;
+    void deleteChatMessage(int id);
+    void setChatPinned(int id, bool pinned, const QString &by);
 
     void applyConfig(Stream &s, const QJsonObject &args);
     Stream &stream(const QJsonValue &id);
@@ -225,9 +233,7 @@ private:
     std::map<int, Channel> m_channels;
     std::map<QString, Stream> m_streams;
     Features m_features;
-    std::deque<ChatMessage> m_chat;
-    qint64 m_chatImageBytes = 0;
-    int m_nextChatId = 1;
+    ChatStore m_chatStore;
     int m_nextClid = 1;
     int m_nextStreamId = 1;
     int m_defaultChannel = 1;

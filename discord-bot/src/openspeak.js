@@ -52,7 +52,8 @@ export const OPENSPEAK_FACTS = [
     + 'O traço some sozinho em 10 s, a parte mais antiga primeiro (como o desenho no mapa do Dota 2/CS2).',
   'Chat de texto (1.0.55): um chat único para o servidor inteiro, no estilo do Discord, aberto pelo balão na barra de cima '
     + '(ou Ctrl+J). Manda texto, imagens e GIFs (botão +, arrastar o arquivo ou colar com Ctrl+V); clicar na imagem amplia. '
-    + 'As mensagens ficam só na memória do servidor (as últimas 200) e somem quando ele reinicia. Só no app para Windows, não no site.',
+    + 'As mensagens ficam salvas no servidor. Passando o mouse numa mensagem dá para fixar (qualquer um) e, se for sua, editar ou apagar; '
+    + 'o alfinete no topo do chat lista as fixadas. O administrador apaga qualquer mensagem pelo painel. Só no app para Windows, não no site.',
   'Visual sorteado (1.0.55): quem entra sem perfil ganha na entrada uma foto animada, um banner animado no card e uma cor de nome '
     + 'sorteados (desenhos próprios que já vêm no app). Quem tem perfil continua com o seu. O administrador pode desligar o chat e o '
     + 'visual sorteado pelo painel do servidor, e o app esconde na hora.',

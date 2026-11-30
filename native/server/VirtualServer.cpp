@@ -50,6 +50,13 @@ bool hasImageSignature(const QString &type, const QString &dataUrl)
     return false;
 }
 
+/// Texto do chat: mantém quebras de linha e tabulação, tira os outros caracteres de controle.
+QString cleanChatText(const QJsonValue &v)
+{
+    static const QRegularExpression control(QStringLiteral("[\\x00-\\x08\\x0b-\\x1f\\x7f]"));
+    return v.toString().remove(control).trimmed();
+}
+
 QString cleanString(const QJsonValue &v, int maxLength)
 {
     if (!v.isString())
@@ -167,6 +174,9 @@ const QHash<QString, VirtualServer::Handler> &VirtualServer::handlers()
         {QStringLiteral("chatsend"), &VirtualServer::cmdChatSend},
         {QStringLiteral("chathistory"), &VirtualServer::cmdChatHistory},
         {QStringLiteral("chatimage"), &VirtualServer::cmdChatImage},
+        {QStringLiteral("chatedit"), &VirtualServer::cmdChatEdit},
+        {QStringLiteral("chatdelete"), &VirtualServer::cmdChatDelete},
+        {QStringLiteral("chatpin"), &VirtualServer::cmdChatPin},
     };
     return map;
 }
@@ -195,7 +205,8 @@ QJsonObject VirtualServer::monitoringSnapshot() const
                                    {"width", s.quality.width}, {"height", s.quality.height},
                                    {"fps", s.quality.fps}, {"audio", s.audio}});
     }
-    return {{"name", m_name}, {"clients", clients}, {"channels", channels}, {"streams", streams},
+    // O painel lista o chat para apagar ou fixar (o arquivo é privado, só na VM).
+    return {{"name", m_name}, {"clients", clients}, {"channels", channels}, {"streams", streams}, {"chat", m_chatStore.messages()},
             {"connections", int(m_clients.size())}, {"viewerSubscriptions", viewers}};
 }
 
@@ -871,11 +882,7 @@ bool VirtualServer::takeDrawToken(Client &c)
 QJsonObject VirtualServer::cmdChatSend(Client &client, const QJsonObject &args)
 {
     requireTextChat();
-    QString text = args.value("text").toString();
-    // Mantém quebras de linha e tabulação; tira os outros caracteres de controle.
-    static const QRegularExpression control(QStringLiteral("[\\x00-\\x08\\x0b-\\x1f\\x7f]"));
-    text.remove(control);
-    text = text.trimmed();
+    const QString text = cleanChatText(args.value("text"));
     if (text.size() > ChatTextMax)
         fail(rc::PayloadTooLarge, QStringLiteral("a mensagem passa de %1 caracteres").arg(ChatTextMax));
     const QString image = args.value("image").toString();
@@ -897,22 +904,12 @@ QJsonObject VirtualServer::cmdChatSend(Client &client, const QJsonObject &args)
     if (!takeChatToken(client))
         fail(rc::PermissionDenied, QStringLiteral("Calma! Espere um pouco antes de mandar outra mensagem."));
 
-    const QJsonObject message{{"id", m_nextChatId++}, {"clid", client.clid}, {"nickname", client.nickname},
-                              {"name", shownName(client)}, {"color", nameColor(client)},
-                              {"time", double(nowMs())}, {"text", text}, {"image", imageInfo}};
-    m_chat.push_back({message, image.toLatin1()}); // base64 é ASCII: 1 byte por caractere
-    m_chatImageBytes += image.size();
-    // Imagens expiram antes das mensagens: o texto é leve, a imagem não.
-    for (auto &old : m_chat) {
-        if (m_chatImageBytes <= ChatImageStoreBytes)
-            break;
-        m_chatImageBytes -= old.image.size();
-        old.image.clear();
-    }
-    while (int(m_chat.size()) > ChatHistoryMax) {
-        m_chatImageBytes -= m_chat.front().image.size();
-        m_chat.pop_front();
-    }
+    // uid + apelido identificam o autor depois de reconectar (o clid muda): editar e apagar.
+    const QJsonObject message = m_chatStore.add(
+        {{"clid", client.clid}, {"uid", client.uid}, {"nickname", client.nickname},
+         {"name", shownName(client)}, {"color", nameColor(client)},
+         {"time", double(nowMs())}, {"text", text}, {"image", imageInfo}, {"edited", 0}, {"pinned", false}},
+        image.toLatin1()); // base64 é ASCII: 1 byte por caractere
     broadcast(QStringLiteral("notifychatmessage"), {{"message", message}});
     return {{"message", message}};
 }
@@ -920,20 +917,111 @@ QJsonObject VirtualServer::cmdChatSend(Client &client, const QJsonObject &args)
 QJsonObject VirtualServer::cmdChatHistory(Client &, const QJsonObject &)
 {
     requireTextChat();
-    QJsonArray messages;
-    for (const auto &m : m_chat)
-        messages.append(m.message);
-    return {{"messages", messages}};
+    return {{"messages", m_chatStore.messages()}};
 }
 
 QJsonObject VirtualServer::cmdChatImage(Client &, const QJsonObject &args)
 {
     requireTextChat();
     const int id = args.value("id").toInt();
-    for (const auto &m : m_chat)
-        if (m.message.value("id").toInt() == id && !m.image.isEmpty())
-            return {{"id", id}, {"image", QString::fromLatin1(m.image)}};
-    fail(rc::InvalidArgs, QStringLiteral("imagem expirada"));
+    const ChatStore::Entry *entry = m_chatStore.find(id);
+    if (!entry || entry->image.isEmpty())
+        fail(rc::InvalidArgs, QStringLiteral("imagem expirada"));
+    return {{"id", id}, {"image", QString::fromLatin1(entry->image)}};
+}
+
+const ChatStore::Entry &VirtualServer::ownChatMessage(const Client &client, const QJsonValue &id) const
+{
+    const ChatStore::Entry *entry = m_chatStore.find(id.toInt());
+    if (!entry)
+        fail(rc::InvalidArgs, QStringLiteral("mensagem não encontrada"));
+    const QJsonObject &m = entry->message;
+    if (m.value("uid").toString() != client.uid || m.value("nickname").toString().compare(client.nickname, Qt::CaseInsensitive) != 0)
+        fail(rc::PermissionDenied, QStringLiteral("só quem mandou pode mudar a mensagem"));
+    return *entry;
+}
+
+QJsonObject VirtualServer::cmdChatEdit(Client &client, const QJsonObject &args)
+{
+    requireTextChat();
+    QJsonObject message = ownChatMessage(client, args.value("id")).message;
+    const QString text = cleanChatText(args.value("text"));
+    if (text.size() > ChatTextMax)
+        fail(rc::PayloadTooLarge, QStringLiteral("a mensagem passa de %1 caracteres").arg(ChatTextMax));
+    if (text.isEmpty() && !message.value("image").isObject())
+        fail(rc::InvalidArgs, QStringLiteral("mensagem vazia: apague em vez de editar"));
+    if (text == message.value("text").toString())
+        return {{"message", message}};
+    if (!takeChatToken(client))
+        fail(rc::PermissionDenied, QStringLiteral("Calma! Espere um pouco antes de editar de novo."));
+    message["text"] = text;
+    message["edited"] = double(nowMs());
+    m_chatStore.update(message.value("id").toInt(), message);
+    broadcast(QStringLiteral("notifychatupdated"), {{"message", message}});
+    return {{"message", message}};
+}
+
+QJsonObject VirtualServer::cmdChatDelete(Client &client, const QJsonObject &args)
+{
+    requireTextChat();
+    const int id = ownChatMessage(client, args.value("id")).message.value("id").toInt();
+    deleteChatMessage(id);
+    return {};
+}
+
+QJsonObject VirtualServer::cmdChatPin(Client &client, const QJsonObject &args)
+{
+    requireTextChat();
+    const ChatStore::Entry *entry = m_chatStore.find(args.value("id").toInt());
+    if (!entry)
+        fail(rc::InvalidArgs, QStringLiteral("mensagem não encontrada"));
+    const bool pinned = args.value("pinned").toBool(true);
+    if (pinned && !entry->message.value("pinned").toBool() && m_chatStore.pinnedCount() >= ChatPinnedMax)
+        fail(rc::InvalidArgs, QStringLiteral("Já há %1 mensagens fixadas: desafixe uma antes.").arg(ChatPinnedMax));
+    setChatPinned(entry->message.value("id").toInt(), pinned, shownName(client));
+    return {};
+}
+
+void VirtualServer::deleteChatMessage(int id)
+{
+    if (m_chatStore.remove(id))
+        broadcast(QStringLiteral("notifychatdeleted"), {{"id", id}});
+}
+
+void VirtualServer::setChatPinned(int id, bool pinned, const QString &by)
+{
+    const ChatStore::Entry *entry = m_chatStore.find(id);
+    if (!entry || entry->message.value("pinned").toBool() == pinned)
+        return;
+    QJsonObject message = entry->message;
+    message["pinned"] = pinned;
+    message["pinnedBy"] = pinned ? by : QString();
+    m_chatStore.update(id, message);
+    broadcast(QStringLiteral("notifychatupdated"), {{"message", message}});
+}
+
+void VirtualServer::applyChatModeration(const QJsonArray &actions)
+{
+    // Cada ação do painel tem um número crescente: as já aplicadas (inclusive antes
+    // de reiniciar) ficam de fora, e o id + a hora evitam acertar uma mensagem nova.
+    qint64 seq = m_chatStore.moderationSeq();
+    for (const QJsonValue &v : actions) {
+        const QJsonObject a = v.toObject();
+        const qint64 actionSeq = qint64(a.value("seq").toDouble());
+        if (actionSeq <= seq)
+            continue;
+        seq = actionSeq;
+        const int id = a.value("id").toInt();
+        const ChatStore::Entry *entry = m_chatStore.find(id);
+        if (!entry || qint64(entry->message.value("time").toDouble()) != qint64(a.value("time").toDouble()))
+            continue;
+        const QString action = a.value("action").toString();
+        if (action == QLatin1String("delete"))
+            deleteChatMessage(id);
+        else if (action == QLatin1String("pin") || action == QLatin1String("unpin"))
+            setChatPinned(id, action == QLatin1String("pin"), QStringLiteral("Administrador"));
+    }
+    m_chatStore.setModerationSeq(seq);
 }
 
 void VirtualServer::requireTextChat() const

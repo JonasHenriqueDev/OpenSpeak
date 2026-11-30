@@ -156,6 +156,10 @@ public:
     Q_INVOKABLE bool sendChatImage(const QUrl &file, const QString &text = {});
     /// Manda a imagem da área de transferência (Ctrl+V); false se não houver imagem.
     Q_INVOKABLE bool sendChatClipboardImage(const QString &text = {});
+    /// Edita/apaga uma mensagem própria; fixa ou desafixa qualquer uma. Erros vêm em chatSendResult.
+    Q_INVOKABLE void editChat(int id, const QString &text);
+    Q_INVOKABLE void deleteChat(int id);
+    Q_INVOKABLE void pinChat(int id, bool pinned);
     /// A linha da lista precisa da imagem dessa mensagem.
     Q_INVOKABLE void loadChatImage(int id);
     /// Dados de alguém que está na sala, no formato da árvore (card de perfil, foto

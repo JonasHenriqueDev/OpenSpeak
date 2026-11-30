@@ -39,6 +39,10 @@ public:
         /// JSON {"textChat": bool, "guestLook": bool} que o monitor grava; relido a cada
         /// 2 s, sem reiniciar. Vazio ou ausente = tudo ligado.
         QString featuresFile;
+        QString chatDir; // pasta onde o chat fica salvo (vazia = só na memória)
+        /// JSON {"actions": [{seq, action, id, time}]} que o painel grava para apagar ou
+        /// fixar mensagens; relido junto com featuresFile.
+        QString chatModerationFile;
         LogStore *logs = nullptr; // guarda os registros dos clientes (CLIENT_LOGS); nulo = não guarda
     };
 
@@ -63,6 +67,7 @@ private:
     void heartbeat();
     void writeMonitoringSnapshot();
     void reloadFeatures();
+    void reloadChatModeration();
     void sendLiveWebhook();
     QJsonObject liveSnapshot() const;
     void sampleMediaRate();

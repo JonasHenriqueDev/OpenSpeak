@@ -69,10 +69,13 @@ constexpr int DrawRatePerSec = 30;   // mensagens por segundo por cliente (balde
 /// Chat de texto único do servidor (só na memória). `chatsend` {text, image?: data URL,
 /// imageWidth, imageHeight} → `notifychatmessage` {message} para todos; `chathistory`
 /// devolve as últimas mensagens e `chatimage` {id} baixa a imagem de uma delas (as
-/// mensagens só trazem image {type, width, height}).
+/// mensagens só trazem image {type, width, height}). O autor edita (`chatedit` {id, text}) e
+/// apaga (`chatdelete` {id}) as próprias; qualquer um fixa (`chatpin` {id, pinned}).
+/// Mudanças vão a todos como `notifychatupdated` {message} e `notifychatdeleted` {id}.
 inline const QString CapTextChat = QStringLiteral("TEXT_CHAT");
 constexpr int ChatTextMax = 2000;
-constexpr int ChatHistoryMax = 200;
+constexpr int ChatHistoryMax = 200; // fora as fixadas, que nunca saem pelo teto
+constexpr int ChatPinnedMax = 50;
 constexpr int MaxChatImageBytes = 440 * 1024; // data URL; cabe numa mensagem do WebSocket
 constexpr qint64 ChatImageStoreBytes = 32LL * 1024 * 1024; // passou disso, as imagens mais antigas expiram
 constexpr int ChatBurst = 5;     // mensagens seguidas antes do limite

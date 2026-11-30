@@ -41,10 +41,15 @@ ServerHost::ServerHost(Options options, QObject *parent)
 {
     m_server.setPassword(currentPassword());
     m_server.setProfilesFile(m_options.profilesFile);
-    if (!m_options.featuresFile.isEmpty()) {
+    m_server.setChatDir(m_options.chatDir);
+    if (!m_options.featuresFile.isEmpty() || !m_options.chatModerationFile.isEmpty()) {
         reloadFeatures();
+        reloadChatModeration();
         m_featuresPoll.setInterval(2'000);
-        connect(&m_featuresPoll, &QTimer::timeout, this, &ServerHost::reloadFeatures);
+        connect(&m_featuresPoll, &QTimer::timeout, this, [this] {
+            reloadFeatures();
+            reloadChatModeration();
+        });
         m_featuresPoll.start();
     }
     if (LogStore *logs = m_options.logs) {
@@ -297,8 +302,19 @@ QString ServerHost::currentPassword() const
     return m_options.password;
 }
 
+void ServerHost::reloadChatModeration()
+{
+    if (m_options.chatModerationFile.isEmpty())
+        return;
+    QFile file(m_options.chatModerationFile);
+    if (file.open(QIODevice::ReadOnly))
+        m_server.applyChatModeration(QJsonDocument::fromJson(file.read(256 * 1024)).object().value("actions").toArray());
+}
+
 void ServerHost::reloadFeatures()
 {
+    if (m_options.featuresFile.isEmpty())
+        return;
     // Arquivo ausente ou ilegível vale como "tudo ligado": o padrão de quem nunca mexeu no painel.
     VirtualServer::Features features;
     QFile file(m_options.featuresFile);

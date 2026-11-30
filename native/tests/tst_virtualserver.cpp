@@ -579,6 +579,84 @@ private slots:
         QCOMPARE(expectError(a, "chatimage", {{"id", 999}}), rc::InvalidArgs);
     }
 
+    void chatEditDeleteAndPin()
+    {
+        const int a = login("a"), b = login("b");
+        const int id = server->handle(a, "chatsend", {{"text", "oi"}}).value("message").toObject().value("id").toInt();
+
+        QCOMPARE(expectError(b, "chatedit", {{"id", id}, {"text", "invadido"}}), rc::PermissionDenied);
+        QCOMPARE(expectError(b, "chatdelete", {{"id", id}}), rc::PermissionDenied);
+        QCOMPARE(expectError(a, "chatedit", {{"id", id}, {"text", "  "}}), rc::InvalidArgs);
+        QCOMPARE(expectError(a, "chatedit", {{"id", 999}, {"text", "x"}}), rc::InvalidArgs);
+
+        server->handle(a, "chatedit", {{"id", id}, {"text", "olá"}});
+        const QJsonObject edited = notes(b, "notifychatupdated").last().value("message").toObject();
+        QCOMPARE(edited.value("text").toString(), QStringLiteral("olá"));
+        QVERIFY(edited.value("edited").toDouble() > 0);
+
+        // Qualquer um fixa; a fixada vai junto com quem fixou.
+        server->handle(b, "chatpin", {{"id", id}, {"pinned", true}});
+        const QJsonObject pinned = notes(a, "notifychatupdated").last().value("message").toObject();
+        QVERIFY(pinned.value("pinned").toBool());
+        QCOMPARE(pinned.value("pinnedBy").toString(), QStringLiteral("b"));
+
+        // O autor reconectado (outro clid, mesmo uid e apelido) ainda apaga.
+        server->disconnect(a);
+        const int again = login("a");
+        server->handle(again, "chatdelete", {{"id", id}});
+        QCOMPARE(notes(b, "notifychatdeleted").last().value("id").toInt(), id);
+        QVERIFY(server->handle(b, "chathistory", {}).value("messages").toArray().isEmpty());
+    }
+
+    void chatModerationFromPanel()
+    {
+        const int a = login("a"), b = login("b");
+        const QJsonObject m1 = server->handle(a, "chatsend", {{"text", "um"}}).value("message").toObject();
+        const QJsonObject m2 = server->handle(a, "chatsend", {{"text", "dois"}}).value("message").toObject();
+        const auto action = [](int seq, const char *what, const QJsonObject &m, double time = -1) {
+            return QJsonObject{{"seq", seq}, {"action", what}, {"id", m.value("id")}, {"time", time < 0 ? m.value("time").toDouble() : time}};
+        };
+        server->applyChatModeration({action(1, "delete", m1), action(2, "pin", m2), action(3, "delete", m2, 123)});
+        QCOMPARE(notes(b, "notifychatdeleted").last().value("id").toInt(), m1.value("id").toInt());
+        const QJsonArray history = server->handle(b, "chathistory", {}).value("messages").toArray();
+        QCOMPARE(history.size(), 1); // a hora errada não apaga
+        QVERIFY(history.first().toObject().value("pinned").toBool());
+        QCOMPARE(history.first().toObject().value("pinnedBy").toString(), QStringLiteral("Administrador"));
+
+        // Ações já aplicadas não voltam a valer (o painel regrava o arquivo inteiro).
+        server->handle(b, "chatpin", {{"id", m2.value("id")}, {"pinned", false}});
+        server->applyChatModeration({action(1, "delete", m1), action(2, "pin", m2)});
+        QVERIFY(!server->handle(b, "chathistory", {}).value("messages").toArray().first().toObject().value("pinned").toBool());
+        QCOMPARE(server->monitoringSnapshot().value("chat").toArray().size(), 1);
+    }
+
+    void chatIsSavedAndPinnedSurviveTrim()
+    {
+        QTemporaryDir dir;
+        server->setChatDir(dir.path());
+        const int a = login("a");
+        const QString gif = QStringLiteral("data:image/gif;base64,R0lGODlh");
+        const int pinnedId = server->handle(a, "chatsend", {{"text", "fixa"}, {"image", gif}}).value("message").toObject().value("id").toInt();
+        server->handle(a, "chatpin", {{"id", pinnedId}, {"pinned", true}});
+        for (int i = 0; i < ChatHistoryMax + 5; ++i)
+            server->handle(login(QStringLiteral("u%1").arg(i)), "chatsend", {{"text", QStringLiteral("m%1").arg(i)}});
+        server->applyChatModeration({QJsonObject{{"seq", 7}, {"action", "delete"}, {"id", 0}, {"time", 0}}});
+
+        // Servidor novo lendo a mesma pasta: tudo volta, a fixada inclusive (com a imagem).
+        server = std::make_unique<VirtualServer>([](int, const QJsonObject &) {});
+        server->setChatDir(dir.path());
+        const int b = login("b");
+        const QJsonArray history = server->handle(b, "chathistory", {}).value("messages").toArray();
+        QCOMPARE(history.size(), ChatHistoryMax + 1);
+        QCOMPARE(history.first().toObject().value("id").toInt(), pinnedId);
+        QCOMPARE(server->handle(b, "chatimage", {{"id", pinnedId}}).value("image").toString(), gif);
+        const int next = server->handle(b, "chatsend", {{"text", "nova"}}).value("message").toObject().value("id").toInt();
+        QVERIFY(next > history.last().toObject().value("id").toInt()); // ids não se repetem
+        // A ação 7 já tinha sido aplicada antes de reiniciar.
+        QCOMPARE(QJsonDocument::fromJson([&] { QFile f(dir.filePath("chat.json")); f.open(QIODevice::ReadOnly); return f.readAll(); }())
+                     .object().value("moderationSeq").toInt(), 7);
+    }
+
     void chatLimitsRateAndHistory()
     {
         const int a = login("a");

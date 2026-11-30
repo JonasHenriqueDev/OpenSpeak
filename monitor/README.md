@@ -107,6 +107,17 @@ cada 2 s e avisa os apps conectados na hora (o botão do chat some ou volta sem
 reconectar). Sem o arquivo, tudo fica ligado. Como na senha, a gravação exige o
 cabeçalho `X-OpenSpeak-Monitor` e a mesma origem.
 
+## Chat
+
+O painel **Chat** lista as mensagens do chat do servidor (lidas do snapshot, sem as
+imagens) e apaga, fixa ou desafixa qualquer uma. Cada ação entra em
+`OPENSPEAK_CHAT_MODERATION_FILE` (padrão `/var/lib/openspeak-monitor/chat-moderation.json`,
+`0640`, guarda as 200 mais recentes) com um número que cresce com o relógio; o
+`openspeak-server` relê o arquivo a cada 2 s, aplica só as ações novas (a última
+aplicada fica salva junto com o chat, em `OPENSPEAK_CHAT_DIR`) e avisa os apps na hora.
+O id e a hora da mensagem vão juntos, para uma ação antiga nunca acertar outra
+mensagem. A gravação exige o cabeçalho `X-OpenSpeak-Monitor` e a mesma origem.
+
 ## Alertas
 
 O monitor envia notificações pelo [ntfy](https://ntfy.sh) quando `NTFY_TOPIC` está

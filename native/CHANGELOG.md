@@ -5,15 +5,20 @@
   imagens e GIFs: pelo botão +, arrastando o arquivo para o chat ou colando com
   Ctrl+V. Clique numa imagem para vê-la grande. As mensagens aparecem agrupadas
   por pessoa, com a foto e o nome colorido, e um contador mostra o que chegou
-  com o chat fechado. Elas ficam guardadas no servidor (as últimas 200) até ele
-  reiniciar.
+  com o chat fechado. As mensagens ficam salvas no servidor e continuam lá
+  depois que ele reinicia.
+- **Editar, apagar e fixar:** passe o mouse numa mensagem para fixá-la ou, se
+  for sua, editar ou apagar (Shift + lixeira apaga sem perguntar; seta para
+  cima no campo vazio edita a sua última). Mensagens editadas mostram
+  "(editado)". O alfinete no topo do chat lista as fixadas e leva até cada uma.
 - **Visual sorteado para quem não tem perfil:** quem entra sem perfil ganha uma
   foto animada, um banner animado no card e uma cor de nome sorteados na
   entrada. Os desenhos são próprios e já vêm no app, então nada é baixado.
   Quem tem perfil continua com o seu.
 - **Ligar e desligar pelo painel:** o administrador do servidor pode desligar o
   chat ou o visual sorteado pelo painel do servidor; o app esconde ou mostra na
-  hora, sem precisar reconectar.
+  hora, sem precisar reconectar. Pelo painel ele também vê o chat e apaga,
+  fixa ou desafixa qualquer mensagem.
 - **Ícone de usuários:** o botão da barra de cima que esconde a lista de canais
   e usuários agora usa um ícone de pessoas, mais fácil de reconhecer. A linha
   com o nome do servidor e o selo SFU saiu do topo da lista de canais, já que o

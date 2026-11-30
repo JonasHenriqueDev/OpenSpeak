@@ -7,6 +7,8 @@
 //   OPENSPEAK_PASSWORD_FILE=<arquivo> lê a senha dele a cada login (o monitor troca a senha ali).
 //   OPENSPEAK_FEATURES_FILE=<arquivo> JSON {"textChat","guestLook"} que o monitor grava para ligar e
 //   desligar o chat e o visual sorteado sem reiniciar (relido a cada 2 s; ausente = tudo ligado).
+//   OPENSPEAK_CHAT_DIR=<pasta> guarda o chat de texto (padrão: chat/ na pasta de dados do usuário; "off" = só na memória).
+//   OPENSPEAK_CHAT_MODERATION_FILE=<arquivo> ações do painel no chat (apagar/fixar), relido a cada 2 s.
 //   OPENSPEAK_PROFILES_FILE=<arquivo> guarda os perfis (padrão: profiles.json na pasta de dados do usuário).
 //   OPENSPEAK_LOG_DIR=<pasta> guarda os registros do servidor e dos clientes (CLIENT_LOGS)
 //   (padrão: logs/ na pasta de dados do usuário; "off" desliga). Mantém 14 dias.
@@ -116,6 +118,12 @@ int main(int argc, char *argv[])
     options.password = qEnvironmentVariable("OPENSPEAK_PASSWORD");
     options.passwordFile = qEnvironmentVariable("OPENSPEAK_PASSWORD_FILE");
     options.featuresFile = qEnvironmentVariable("OPENSPEAK_FEATURES_FILE");
+    options.chatModerationFile = qEnvironmentVariable("OPENSPEAK_CHAT_MODERATION_FILE");
+    options.chatDir = qEnvironmentVariable("OPENSPEAK_CHAT_DIR");
+    if (options.chatDir.isEmpty())
+        options.chatDir = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath(QStringLiteral("chat"));
+    else if (options.chatDir == QLatin1String("off"))
+        options.chatDir.clear();
     options.profilesFile = qEnvironmentVariable("OPENSPEAK_PROFILES_FILE");
     if (options.profilesFile.isEmpty())
         options.profilesFile = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath(QStringLiteral("profiles.json"));
@@ -147,6 +155,8 @@ int main(int argc, char *argv[])
                                                          : QStringLiteral("[openspeak] servidor privado: login exige senha"));
     if (!options.featuresFile.isEmpty())
         qInfo().noquote() << QStringLiteral("[openspeak] funções ligáveis pelo painel em %1").arg(options.featuresFile);
+    qInfo().noquote() << (options.chatDir.isEmpty() ? QStringLiteral("[openspeak] chat só na memória (OPENSPEAK_CHAT_DIR=off)")
+                                                    : QStringLiteral("[openspeak] chat salvo em %1").arg(options.chatDir));
     qInfo().noquote() << QStringLiteral("[openspeak] perfis em %1").arg(options.profilesFile);
     qInfo().noquote() << (logs ? QStringLiteral("[openspeak] registros do servidor e dos clientes em %1").arg(logs->dir())
                                : QStringLiteral("[openspeak] registros em arquivo desligados (OPENSPEAK_LOG_DIR=off)"));

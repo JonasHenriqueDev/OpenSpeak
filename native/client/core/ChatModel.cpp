@@ -20,6 +20,7 @@ QHash<int, QByteArray> ChatModel::roleNames() const
         {ColorRole, "nameColor"}, {TimeRole, "time"}, {TextRole, "text"}, {ImageTypeRole, "imageType"},
         {ImageWidthRole, "imageWidth"}, {ImageHeightRole, "imageHeight"}, {ImageSourceRole, "imageSource"},
         {ImageStateRole, "imageState"}, {HeaderRole, "header"}, {NewDayRole, "newDay"},
+        {UidRole, "uid"}, {EditedRole, "edited"}, {PinnedRole, "pinned"}, {PinnedByRole, "pinnedBy"},
     };
 }
 
@@ -44,6 +45,10 @@ QVariant ChatModel::data(const QModelIndex &index, int role) const
     case ImageStateRole: return r.imageState;
     case HeaderRole: return startsBlock(index.row());
     case NewDayRole: return startsDay(index.row());
+    case UidRole: return r.message.value("uid").toString();
+    case EditedRole: return r.message.value("edited").toDouble();
+    case PinnedRole: return r.message.value("pinned").toBool();
+    case PinnedByRole: return r.message.value("pinnedBy").toString();
     }
     return {};
 }
@@ -65,6 +70,7 @@ void ChatModel::reset(const QList<QJsonObject> &messages)
     }
     endResetModel();
     emit countChanged();
+    emit pinnedChanged();
 }
 
 bool ChatModel::append(const QJsonObject &message)
@@ -76,15 +82,64 @@ bool ChatModel::append(const QJsonObject &message)
     beginInsertRows({}, int(m_rows.size()), int(m_rows.size()));
     m_rows.append({message, {}, {}});
     endInsertRows();
-    // O histórico do servidor tem um teto: corta as mais antigas aqui também.
-    if (m_rows.size() > ChatHistoryMax) {
-        beginRemoveRows({}, 0, 0);
-        m_rows.removeFirst();
-        endRemoveRows();
-        emit dataChanged(index(0), index(0), {HeaderRole, NewDayRole}); // virou a primeira
+    // O histórico do servidor tem um teto (fora as fixadas): corta as mais antigas aqui também.
+    int unpinned = 0;
+    for (const Row &r : std::as_const(m_rows))
+        unpinned += r.message.value("pinned").toBool() ? 0 : 1;
+    if (unpinned > ChatHistoryMax) {
+        for (const Row &r : std::as_const(m_rows)) {
+            if (!r.message.value("pinned").toBool()) {
+                remove(r.message.value("id").toInt());
+                break;
+            }
+        }
     }
     emit countChanged();
+    if (message.value("pinned").toBool())
+        emit pinnedChanged();
     return true;
+}
+
+void ChatModel::update(const QJsonObject &message)
+{
+    const int row = indexOf(message.value("id").toInt());
+    if (row < 0)
+        return;
+    const bool pinChanged = m_rows[row].message.value("pinned").toBool() != message.value("pinned").toBool();
+    m_rows[row].message = message;
+    emit dataChanged(index(row), index(row));
+    if (pinChanged || message.value("pinned").toBool())
+        emit pinnedChanged(); // o texto de uma fixada também aparece no painel de fixadas
+}
+
+void ChatModel::remove(int id)
+{
+    const int row = indexOf(id);
+    if (row < 0)
+        return;
+    const bool wasPinned = m_rows[row].message.value("pinned").toBool();
+    beginRemoveRows({}, row, row);
+    m_rows.removeAt(row);
+    endRemoveRows();
+    // A seguinte pode ter virado começo de bloco ou de dia.
+    if (row < m_rows.size())
+        emit dataChanged(index(row), index(row), {HeaderRole, NewDayRole});
+    emit countChanged();
+    if (wasPinned)
+        emit pinnedChanged();
+}
+
+QVariantList ChatModel::pinned() const
+{
+    QVariantList out;
+    for (auto it = m_rows.crbegin(); it != m_rows.crend(); ++it) {
+        if (!it->message.value("pinned").toBool())
+            continue;
+        QVariantMap m = it->message.toVariantMap();
+        m.insert(QStringLiteral("imageSource"), it->image);
+        out.append(m);
+    }
+    return out;
 }
 
 bool ChatModel::markImageLoading(int id)
@@ -105,6 +160,8 @@ void ChatModel::setImage(int id, const QString &dataUrl)
     m_rows[row].image = dataUrl;
     m_rows[row].imageState = QStringLiteral("ready");
     emit dataChanged(index(row), index(row), {ImageSourceRole, ImageStateRole});
+    if (m_rows[row].message.value("pinned").toBool())
+        emit pinnedChanged();
 }
 
 void ChatModel::setImageExpired(int id)

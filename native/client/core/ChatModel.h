@@ -6,12 +6,15 @@
 #include <QAbstractListModel>
 #include <QJsonObject>
 #include <QList>
+#include <QVariantList>
 
 namespace openspeak {
 
 class ChatModel : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    /// Mensagens fixadas, da mais nova para a mais antiga (painel "Fixadas" do chat).
+    Q_PROPERTY(QVariantList pinned READ pinned NOTIFY pinnedChanged)
 public:
     enum Role {
         IdRole = Qt::UserRole + 1, ClidRole, NicknameRole, NameRole, ColorRole, TimeRole, TextRole,
@@ -20,6 +23,7 @@ public:
         HeaderRole,
         /// Primeira mensagem de um dia diferente do da anterior: mostra o divisor com a data.
         NewDayRole,
+        UidRole, EditedRole, PinnedRole, PinnedByRole,
     };
 
     explicit ChatModel(QObject *parent = nullptr) : QAbstractListModel(parent) {}
@@ -39,9 +43,16 @@ public:
     bool markImageLoading(int id);
     void setImage(int id, const QString &dataUrl);
     void setImageExpired(int id);
+    /// Mensagem editada ou fixada/desafixada.
+    void update(const QJsonObject &message);
+    void remove(int id);
+    QVariantList pinned() const;
+    /// Linha da mensagem (para rolar até ela); -1 se não está na lista.
+    Q_INVOKABLE int rowOf(int id) const { return indexOf(id); }
 
 signals:
     void countChanged();
+    void pinnedChanged();
 
 private:
     struct Row {

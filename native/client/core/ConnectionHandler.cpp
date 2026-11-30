@@ -482,6 +482,30 @@ bool ConnectionHandler::sendChatQImage(const QImage &source, const QString &text
     return true;
 }
 
+void ConnectionHandler::editChat(int id, const QString &text)
+{
+    m_connection.sendCommand(QStringLiteral("chatedit"), {{"id", id}, {"text", text.trimmed()}}, [this](const CommandResult &r) {
+        if (!r.ok())
+            emit chatSendResult(false, r.error.isEmpty() ? r.returnCode : r.error);
+    });
+}
+
+void ConnectionHandler::deleteChat(int id)
+{
+    m_connection.sendCommand(QStringLiteral("chatdelete"), {{"id", id}}, [this](const CommandResult &r) {
+        if (!r.ok())
+            emit chatSendResult(false, r.error.isEmpty() ? r.returnCode : r.error);
+    });
+}
+
+void ConnectionHandler::pinChat(int id, bool pinned)
+{
+    m_connection.sendCommand(QStringLiteral("chatpin"), {{"id", id}, {"pinned", pinned}}, [this](const CommandResult &r) {
+        if (!r.ok())
+            emit chatSendResult(false, r.error.isEmpty() ? r.returnCode : r.error);
+    });
+}
+
 void ConnectionHandler::loadChatImage(int id)
 {
     if (!m_chat.markImageLoading(id))
@@ -599,6 +623,14 @@ void ConnectionHandler::onNotification(const QString &cmd, const QJsonObject &ar
         else if (!hasTextChat())
             m_chat.clear();
         emit capabilitiesChanged();
+        return;
+    }
+    if (cmd == QLatin1String("notifychatupdated")) {
+        m_chat.update(args.value("message").toObject());
+        return;
+    }
+    if (cmd == QLatin1String("notifychatdeleted")) {
+        m_chat.remove(args.value("id").toInt());
         return;
     }
     if (cmd == QLatin1String("notifychatmessage")) {

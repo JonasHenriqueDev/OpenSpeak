@@ -25,6 +25,10 @@ PASSWORD_FILE = Path(os.environ.get('OPENSPEAK_PASSWORD_FILE', str(STATE / 'serv
 # Funções que o painel liga e desliga; o servidor nativo relê a cada 2 s (OPENSPEAK_FEATURES_FILE).
 FEATURES_FILE = Path(os.environ.get('OPENSPEAK_FEATURES_FILE', str(STATE / 'server-features.json')))
 FEATURES = ('textChat', 'guestLook')
+# Ações do painel no chat (apagar/fixar); o servidor relê a cada 2 s (OPENSPEAK_CHAT_MODERATION_FILE).
+CHAT_MODERATION_FILE = Path(os.environ.get('OPENSPEAK_CHAT_MODERATION_FILE', str(STATE / 'chat-moderation.json')))
+CHAT_ACTIONS = ('delete', 'pin', 'unpin')
+CHAT_ACTIONS_KEPT = 200
 PASSWORD_MIN, PASSWORD_MAX = 4, 128
 # Perfis do servidor (mesmo arquivo e mesmo hash de native/server/ProfileStore.cpp); ele relê o arquivo se mudar.
 PROFILES_FILE = Path(os.environ.get('OPENSPEAK_PROFILES_FILE', '/var/lib/openspeak/profiles.json'))
@@ -123,6 +127,40 @@ def write_features(changes):
     os.chmod(temporary, 0o640)
     os.replace(temporary, FEATURES_FILE)
     return features
+
+
+def read_chat():
+    """Mensagens do chat como o servidor as mostra no snapshot (sem as imagens)."""
+    try:
+        snapshot = json.loads(SNAPSHOT.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    chat = snapshot.get('chat') if isinstance(snapshot, dict) else None
+    return [{key: m.get(key) for key in ('id', 'time', 'name', 'nickname', 'text', 'image', 'edited', 'pinned', 'pinnedBy')}
+            for m in chat or [] if isinstance(m, dict)]
+
+
+def add_chat_action(body):
+    """Acrescenta uma ação (apagar/fixar/desafixar) ao arquivo que o servidor aplica."""
+    if not isinstance(body, dict) or body.get('action') not in CHAT_ACTIONS:
+        raise ValueError('Ação inválida.')
+    message_id, stamp = body.get('id'), body.get('time')
+    if not isinstance(message_id, int) or isinstance(message_id, bool) or message_id <= 0 \
+            or not isinstance(stamp, (int, float)) or isinstance(stamp, bool):
+        raise ValueError('Mensagem inválida.')
+    try:
+        actions = json.loads(CHAT_MODERATION_FILE.read_text(encoding='utf-8')).get('actions', [])
+    except (OSError, ValueError, AttributeError):
+        actions = []
+    actions = [a for a in actions if isinstance(a, dict)]
+    # O número cresce com o relógio: mesmo se este arquivo sumir, a ação nova passa das já aplicadas.
+    seq = max([int(time.time() * 1000)] + [int(a.get('seq', 0)) + 1 for a in actions if isinstance(a.get('seq'), (int, float))])
+    actions = (actions + [{'seq': seq, 'action': body['action'], 'id': message_id, 'time': stamp}])[-CHAT_ACTIONS_KEPT:]
+    temporary = CHAT_MODERATION_FILE.with_name(CHAT_MODERATION_FILE.name + '.tmp')
+    temporary.write_text(json.dumps({'actions': actions}) + '\n', encoding='utf-8')
+    os.chmod(temporary, 0o640)
+    os.replace(temporary, CHAT_MODERATION_FILE)
+    return seq
 
 
 def read_profiles():
@@ -368,7 +406,7 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if url.path in ('/monitor', '/monitor/'):
             self.reply(200, (ROOT / 'index.html').read_bytes(), 'text/html; charset=utf-8')
-        elif url.path in ('/monitor/dashboard.js', '/monitor/participants.js', '/monitor/password.js', '/monitor/profiles.js', '/monitor/features.js'):
+        elif url.path in ('/monitor/dashboard.js', '/monitor/participants.js', '/monitor/password.js', '/monitor/profiles.js', '/monitor/features.js', '/monitor/chat.js'):
             self.reply(200, (ROOT / url.path.rsplit('/', 1)[1]).read_bytes(), 'text/javascript; charset=utf-8')
         elif url.path == '/monitor/api/status':
             with lock:
@@ -379,6 +417,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, json.dumps(data).encode(), 'application/json')
         elif url.path == '/monitor/api/password':
             self.reply(200, json.dumps({'password': read_password()}).encode(), 'application/json')
+        elif url.path == '/monitor/api/chat':
+            self.reply(200, json.dumps({'messages': read_chat()}).encode(), 'application/json')
         elif url.path == '/monitor/api/features':
             self.reply(200, json.dumps(read_features()).encode(), 'application/json')
         elif url.path == '/monitor/api/profiles':
@@ -402,7 +442,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
-        if path not in ('/monitor/api/password', '/monitor/api/profiles/reset', '/monitor/api/features'):
+        if path not in ('/monitor/api/password', '/monitor/api/profiles/reset', '/monitor/api/features', '/monitor/api/chat'):
             self.reply(404, b'Not found', 'text/plain')
             return
         # O Basic Auth vai junto em qualquer POST do navegador: exija o cabeçalho
@@ -417,6 +457,11 @@ class Handler(BaseHTTPRequestHandler):
             if length > 4096:
                 raise ValueError('Pedido grande demais.')
             body = json.loads(self.rfile.read(length) or b'{}')
+            if path == '/monitor/api/chat':
+                seq = add_chat_action(body)
+                print(f'Chat: {body["action"]} da mensagem {body["id"]} pelo painel', flush=True)
+                self.reply(200, json.dumps({'seq': seq}).encode(), 'application/json')
+                return
             if path == '/monitor/api/features':
                 features = write_features(body)
                 print(f'Funções alteradas pelo painel: {features}', flush=True)
@@ -432,7 +477,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, json.dumps({'error': str(exc) or 'Pedido inválido.'}).encode(), 'application/json')
             return
         except OSError as exc:
-            what = 'as funções' if path == '/monitor/api/features' else 'a senha'
+            what = {'/monitor/api/features': 'as funções', '/monitor/api/chat': 'a ação do chat'}.get(path, 'a senha')
             self.reply(500, json.dumps({'error': f'Não foi possível gravar {what}: {exc.strerror}'}).encode(), 'application/json')
             return
         print('Senha do servidor alterada pelo painel', flush=True)

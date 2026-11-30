@@ -42,6 +42,40 @@ Rectangle {
         })
         return linked.replace(/\n/g, "<br>")
     }
+    // Minhas mensagens: mesmo uid e apelido (é o que o servidor confere para editar e apagar).
+    readonly property var me: { Server.ownChannel; return Server.clientCard(Server.ownClid) }
+    function isMine(uid, nickname) {
+        return !!me.uid && uid === me.uid && nickname.toLowerCase() === (me.nickname || "").toLowerCase()
+    }
+    property int editingId: -1
+    function startEdit(id, text) {
+        root.error = ""
+        root.editingId = id
+    }
+    function saveEdit(id, text, original, hasImage) {
+        const trimmed = text.trim()
+        root.editingId = -1
+        if (trimmed === original.trim())
+            return
+        if (!trimmed && !hasImage)
+            deleteDialog.ask(id, "", original, false) // como no Discord: apagar o texto todo vira apagar
+        else
+            Server.editChat(id, trimmed)
+        Qt.callLater(input.forceActiveFocus)
+    }
+    // Seta para cima no campo vazio edita a minha última mensagem.
+    function editLastOwn() {
+        for (let i = list.count - 1; i >= 0; --i) {
+            const item = list.itemAtIndex(i)
+            if (item && item.mine) {
+                list.positionViewAtIndex(i, ListView.Contain)
+                startEdit(item.messageId, item.text)
+                return true
+            }
+        }
+        return false
+    }
+
     // O campo só é limpo quando o servidor aceita: recusado (limite, tamanho), o texto continua lá.
     property string sentText: ""
     property bool sending: false
@@ -112,6 +146,27 @@ Rectangle {
                     elide: Text.ElideRight
                 }
                 ToolButton {
+                    id: pinsButton
+                    objectName: "chatPins"
+                    padding: 3
+                    contentItem: Item { implicitWidth: 18; implicitHeight: 18 }
+                    Icon { anchors.centerIn: parent; name: "pin"; color: pinsPopup.opened ? Theme.text : Theme.textDim }
+                    Label {
+                        visible: Server.chat.pinned.length > 0
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        text: Server.chat.pinned.length
+                        color: Theme.gold
+                        font.pixelSize: 9
+                        font.weight: Font.Bold
+                    }
+                    Accessible.name: "Mensagens fixadas"
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Mensagens fixadas"
+                    hoverEnabled: true
+                    onClicked: pinsPopup.opened ? pinsPopup.close() : pinsPopup.open()
+                }
+                ToolButton {
                     objectName: "chatClose"
                     padding: 3
                     contentItem: Item { implicitWidth: 18; implicitHeight: 18 }
@@ -170,7 +225,7 @@ Rectangle {
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: "Aqui todo mundo do servidor conversa. Dá para mandar texto, imagens e GIFs (arraste, cole com Ctrl+V ou use o +). As mensagens somem quando o servidor reinicia."
+                            text: "Aqui todo mundo do servidor conversa. Dá para mandar texto, imagens e GIFs (arraste, cole com Ctrl+V ou use o +). Passe o mouse numa mensagem para fixar, editar ou apagar."
                             color: Theme.textDim
                             wrapMode: Text.Wrap
                         }
@@ -194,11 +249,17 @@ Rectangle {
                     required property string imageState
                     required property bool header
                     required property bool newDay
+                    required property string uid
+                    required property double edited
+                    required property bool pinned
+                    required property string pinnedBy
 
                     // Quem ainda está na sala aparece com a foto e a cor atuais.
                     readonly property var person: { Server.ownChannel; return Server.clientCard(row.clid) }
                     readonly property string shownName: person.name || row.name
                     readonly property string shownColor: person.clid ? (person.color || "") : row.nameColor
+                    readonly property bool mine: root.isMine(row.uid, row.nickname)
+                    readonly property bool editing: root.editingId === row.messageId
 
                     width: list.width
                     height: body.implicitHeight + (row.header ? 14 : 2)
@@ -206,9 +267,68 @@ Rectangle {
                     Rectangle {
                         anchors.fill: parent
                         anchors.topMargin: row.header ? 12 : 0
-                        color: rowHover.hovered ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.04) : "transparent"
+                        color: row.editing ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.06)
+                             : row.pinned ? Qt.rgba(Theme.gold.r, Theme.gold.g, Theme.gold.b, 0.05)
+                             : rowHover.hovered ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.04) : "transparent"
                     }
                     HoverHandler { id: rowHover }
+
+                    // Ações ao passar o mouse, no canto como no Discord: fixar, editar e apagar.
+                    Rectangle {
+                        objectName: "chatActions"
+                        z: 2
+                        visible: (rowHover.hovered || actionsHover.hovered) && !row.editing
+                        anchors.right: parent.right
+                        anchors.rightMargin: 14
+                        y: (row.header ? 12 : 0) - 14
+                        width: actionsRow.implicitWidth + 4
+                        height: 30
+                        radius: 6
+                        color: Theme.panel2
+                        border.color: Theme.border
+                        HoverHandler { id: actionsHover }
+                        Row {
+                            id: actionsRow
+                            anchors.centerIn: parent
+                            Repeater {
+                                model: [
+                                    { key: "pin", icon: "pin", tip: row.pinned ? "Desafixar" : "Fixar", show: true },
+                                    { key: "edit", icon: "pen", tip: "Editar", show: row.mine },
+                                    { key: "delete", icon: "trash", tip: "Apagar (Shift: sem confirmar)", show: row.mine },
+                                ]
+                                delegate: ToolButton {
+                                    required property var modelData
+                                    visible: modelData.show
+                                    implicitWidth: 28
+                                    implicitHeight: 26
+                                    padding: 0
+                                    hoverEnabled: true
+                                    contentItem: Item {}
+                                    background: Rectangle { radius: 4; color: parent.hovered ? Theme.panel3 : "transparent" }
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        name: modelData.icon
+                                        size: 16
+                                        color: modelData.key === "delete" && parent.hovered ? Theme.danger
+                                             : modelData.key === "pin" && row.pinned ? Theme.gold : Theme.textDim
+                                    }
+                                    Accessible.name: modelData.tip
+                                    ToolTip.visible: hovered
+                                    ToolTip.text: modelData.tip
+                                    onClicked: {
+                                        if (modelData.key === "pin")
+                                            Server.pinChat(row.messageId, !row.pinned)
+                                        else if (modelData.key === "edit")
+                                            root.startEdit(row.messageId, row.text)
+                                        else if (Qt.application.keyboardModifiers & Qt.ShiftModifier)
+                                            Server.deleteChat(row.messageId)
+                                        else
+                                            deleteDialog.ask(row.messageId, row.shownName, row.text, row.imageType.length > 0)
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     ColumnLayout {
                         id: body
@@ -253,6 +373,15 @@ Rectangle {
                                         onClicked: profileCard.openFor(row.person, parent)
                                     }
                                 }
+                                Icon {
+                                    visible: row.pinned && !row.header && !rowHover.hovered
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.topMargin: 2
+                                    name: "pin"
+                                    size: 12
+                                    color: Theme.gold
+                                }
                                 Label {
                                     id: timeHint
                                     visible: !row.header && rowHover.hovered
@@ -293,17 +422,76 @@ Rectangle {
                                         color: Theme.textFaint
                                         font.pixelSize: 11
                                     }
+                                    Icon {
+                                        visible: row.pinned
+                                        name: "pin"
+                                        size: 12
+                                        color: Theme.gold
+                                        HoverHandler { id: pinHover }
+                                        ToolTip.visible: pinHover.hovered
+                                        ToolTip.text: row.pinnedBy ? "Fixada por " + row.pinnedBy : "Fixada"
+                                    }
                                     Item { Layout.fillWidth: true }
+                                }
+                                // Edição na própria linha: Enter salva, Esc cancela.
+                                ColumnLayout {
+                                    visible: row.editing
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: Math.min(160, Math.max(40, editInput.implicitHeight))
+                                        radius: 8
+                                        color: Theme.panel3
+                                        ScrollView {
+                                            anchors.fill: parent
+                                            TextArea {
+                                                id: editInput
+                                                objectName: "chatEditInput"
+                                                color: Theme.text
+                                                wrapMode: TextArea.Wrap
+                                                font.pixelSize: 14
+                                                background: null
+                                                topPadding: 10
+                                                bottomPadding: 10
+                                                Keys.onPressed: function(event) {
+                                                    if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
+                                                        root.saveEdit(row.messageId, editInput.text, row.text, row.imageType.length > 0)
+                                                        event.accepted = true
+                                                    } else if (event.key === Qt.Key_Escape) {
+                                                        root.editingId = -1
+                                                        event.accepted = true
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Label {
+                                        text: "Esc para cancelar • Enter para salvar"
+                                        color: Theme.textFaint
+                                        font.pixelSize: 11
+                                    }
+                                    Connections {
+                                        target: root
+                                        function onEditingIdChanged() {
+                                            if (root.editingId === row.messageId) {
+                                                editInput.text = row.text
+                                                editInput.forceActiveFocus()
+                                                editInput.cursorPosition = editInput.length
+                                            }
+                                        }
+                                    }
                                 }
                                 TextEdit {
                                     objectName: "chatText"
-                                    visible: row.text.length > 0
+                                    visible: (row.text.length > 0 || row.edited > 0) && !row.editing
                                     Layout.fillWidth: true
                                     readOnly: true
                                     selectByMouse: true
                                     wrapMode: TextEdit.Wrap
                                     textFormat: TextEdit.RichText
                                     text: root.richText(row.text)
+                                          + (row.edited > 0 ? (row.text ? " " : "") + '<span style="color:' + Theme.textFaint + '; font-size:11px">(editado)</span>' : "")
                                     color: Theme.text
                                     selectedTextColor: Theme.onAccent
                                     selectionColor: Theme.accent
@@ -482,6 +670,8 @@ Rectangle {
                             if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
                                 root.send()
                                 event.accepted = true
+                            } else if (event.key === Qt.Key_Up && input.length === 0) {
+                                event.accepted = root.editLastOwn()
                             } else if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) {
                                 // Imagem na área de transferência vai direto; texto cola normalmente.
                                 const text = input.text.trim()
@@ -516,6 +706,193 @@ Rectangle {
     }
 
     ProfileCard { id: profileCard }
+
+    // Confirmação de apagar, com a mensagem por baixo, como no Discord.
+    Dialog {
+        id: deleteDialog
+        objectName: "chatDeleteDialog"
+        property int messageId: -1
+        property string preview: ""
+        function ask(id, name, text, hasImage) {
+            messageId = id
+            preview = text ? text : (hasImage ? "(imagem)" : "")
+            open()
+        }
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(420, parent ? parent.width - 40 : 420)
+        modal: true
+        title: "Apagar mensagem"
+        background: Rectangle { radius: Theme.radius; color: Theme.panel; border.color: Theme.border }
+        contentItem: ColumnLayout {
+            spacing: 10
+            Label {
+                Layout.fillWidth: true
+                text: "Tem certeza de que quer apagar esta mensagem? Ela some para todo mundo."
+                color: Theme.textDim
+                wrapMode: Text.Wrap
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: previewLabel.implicitHeight + 20
+                radius: 6
+                color: Theme.panel3
+                Label {
+                    id: previewLabel
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    text: deleteDialog.preview
+                    color: Theme.text
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 6
+                    elide: Text.ElideRight
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                text: "Dica: segure Shift ao clicar na lixeira para apagar sem esta pergunta."
+                color: Theme.textFaint
+                font.pixelSize: 11
+                wrapMode: Text.Wrap
+            }
+        }
+        footer: DialogButtonBox {
+            background: null
+            Button { text: "Cancelar"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button {
+                objectName: "chatDeleteConfirm"
+                text: "Apagar"
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+        onAccepted: Server.deleteChat(messageId)
+    }
+
+    // Mensagens fixadas: lista abaixo do botão, como no Discord. Clicar leva até a mensagem.
+    Popup {
+        id: pinsPopup
+        objectName: "chatPinsPopup"
+        parent: pinsButton
+        x: pinsButton.width - width
+        y: pinsButton.height + 6
+        width: Math.min(360, root.width - 16)
+        height: Math.min(440, root.height - 70)
+        padding: 0
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+        background: Rectangle { radius: Theme.radius; color: Theme.panel2; border.color: Theme.border }
+        contentItem: ColumnLayout {
+            spacing: 0
+            Label {
+                Layout.fillWidth: true
+                Layout.margins: 12
+                text: "Mensagens fixadas"
+                color: Theme.text
+                font.pixelSize: 15
+                font.weight: Font.DemiBold
+            }
+            Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+            Label {
+                visible: Server.chat.pinned.length === 0
+                Layout.fillWidth: true
+                Layout.margins: 16
+                text: "Nenhuma mensagem fixada ainda. Passe o mouse numa mensagem e clique no alfinete para fixar."
+                color: Theme.textDim
+                wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignHCenter
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 6
+                topMargin: 8
+                bottomMargin: 8
+                model: Server.chat.pinned
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Rectangle {
+                    id: pinRow
+                    required property var modelData
+                    x: 8
+                    width: ListView.view.width - 16
+                    height: pinBody.implicitHeight + 16
+                    radius: 6
+                    color: pinHoverArea.hovered ? Theme.panel3 : Theme.panel
+                    border.color: Theme.border
+                    HoverHandler { id: pinHoverArea }
+                    TapHandler {
+                        onTapped: {
+                            const rowIndex = Server.chat.rowOf(pinRow.modelData.id)
+                            if (rowIndex >= 0) {
+                                root.stickToEnd = false
+                                list.positionViewAtIndex(rowIndex, ListView.Center)
+                            }
+                            pinsPopup.close()
+                        }
+                    }
+                    ColumnLayout {
+                        id: pinBody
+                        x: 10
+                        y: 8
+                        width: parent.width - 20
+                        spacing: 4
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            Label {
+                                text: pinRow.modelData.name || ""
+                                color: pinRow.modelData.color || Theme.text
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                                Layout.maximumWidth: 160
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: root.stamp(pinRow.modelData.time)
+                                color: Theme.textFaint
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+                            ToolButton {
+                                implicitWidth: 24
+                                implicitHeight: 24
+                                padding: 0
+                                hoverEnabled: true
+                                contentItem: Item {}
+                                Icon { anchors.centerIn: parent; name: "close"; size: 14; color: parent.hovered ? Theme.danger : Theme.textDim }
+                                ToolTip.visible: hovered
+                                ToolTip.text: "Desafixar"
+                                onClicked: Server.pinChat(pinRow.modelData.id, false)
+                            }
+                        }
+                        Label {
+                            visible: !!pinRow.modelData.text
+                            Layout.fillWidth: true
+                            text: pinRow.modelData.text || ""
+                            color: Theme.text
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 4
+                            elide: Text.ElideRight
+                        }
+                        Image {
+                            visible: !!pinRow.modelData.imageSource
+                            source: pinRow.modelData.imageSource || ""
+                            Layout.preferredWidth: Math.min(200, pinBody.width)
+                            Layout.preferredHeight: 110
+                            fillMode: Image.PreserveAspectFit
+                            horizontalAlignment: Image.AlignLeft
+                            asynchronous: true
+                        }
+                        Label {
+                            visible: !pinRow.modelData.imageSource && !!pinRow.modelData.image
+                            text: "Imagem"
+                            color: Theme.textFaint
+                            font.pixelSize: 12
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // Imagem em tamanho grande, por cima de tudo; clique ou Esc fecha.
     Popup {

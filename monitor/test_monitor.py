@@ -150,6 +150,31 @@ class MonitoringTests(unittest.TestCase):
             finally:
                 monitor.FEATURES_FILE = original
 
+    def test_chat_actions_and_listing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            originals = monitor.CHAT_MODERATION_FILE, monitor.SNAPSHOT
+            monitor.CHAT_MODERATION_FILE = Path(folder) / 'chat-moderation.json'
+            monitor.SNAPSHOT = Path(folder) / 'metrics.json'
+            try:
+                self.assertEqual(monitor.read_chat(), [])
+                monitor.SNAPSHOT.write_text(json.dumps({'chat': [
+                    {'id': 3, 'time': 1000, 'name': 'Ana', 'nickname': 'ana', 'uid': 'segredo', 'text': 'oi', 'pinned': True}]}),
+                    encoding='utf-8')
+                listed = monitor.read_chat()
+                self.assertEqual(listed[0]['text'], 'oi')
+                self.assertNotIn('uid', listed[0])
+                first = monitor.add_chat_action({'action': 'delete', 'id': 3, 'time': 1000})
+                second = monitor.add_chat_action({'action': 'unpin', 'id': 3, 'time': 1000})
+                self.assertGreater(second, first)
+                actions = json.loads(monitor.CHAT_MODERATION_FILE.read_text(encoding='utf-8'))['actions']
+                self.assertEqual([a['action'] for a in actions], ['delete', 'unpin'])
+                for bad in (None, {}, {'action': 'banir', 'id': 3, 'time': 1}, {'action': 'delete', 'id': '3', 'time': 1},
+                            {'action': 'delete', 'id': 0, 'time': 1}, {'action': 'pin', 'id': True, 'time': 1}):
+                    with self.assertRaises(ValueError):
+                        monitor.add_chat_action(bad)
+            finally:
+                monitor.CHAT_MODERATION_FILE, monitor.SNAPSHOT = originals
+
     def test_monthly_egress_projection(self):
         tz = monitor.TZ
         started = monitor.dt.datetime(2026, 10, 1, tzinfo=tz).isoformat()

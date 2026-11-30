@@ -657,6 +657,24 @@ private slots:
                      .object().value("moderationSeq").toInt(), 7);
     }
 
+    void unreadableChatFileIsKeptAside()
+    {
+        QTemporaryDir dir;
+        {
+            QFile f(dir.filePath("chat.json"));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("{quebrado");
+        }
+        server->setChatDir(dir.path());
+        server->handle(login("a"), "chatsend", {{"text", "nova"}});
+        // O arquivo ruim não foi sobrescrito: ficou guardado ao lado.
+        const QStringList kept = QDir(dir.path()).entryList({QStringLiteral("chat.json.ilegivel-*")});
+        QCOMPARE(kept.size(), 1);
+        QFile old(dir.filePath(kept.first()));
+        QVERIFY(old.open(QIODevice::ReadOnly));
+        QCOMPARE(old.readAll(), QByteArray("{quebrado"));
+    }
+
     void chatLimitsRateAndHistory()
     {
         const int a = login("a");

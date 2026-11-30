@@ -148,19 +148,24 @@ def add_chat_action(body):
     if not isinstance(message_id, int) or isinstance(message_id, bool) or message_id <= 0 \
             or not isinstance(stamp, (int, float)) or isinstance(stamp, bool):
         raise ValueError('Mensagem inválida.')
-    try:
-        actions = json.loads(CHAT_MODERATION_FILE.read_text(encoding='utf-8')).get('actions', [])
-    except (OSError, ValueError, AttributeError):
-        actions = []
-    actions = [a for a in actions if isinstance(a, dict)]
-    # O número cresce com o relógio: mesmo se este arquivo sumir, a ação nova passa das já aplicadas.
-    seq = max([int(time.time() * 1000)] + [int(a.get('seq', 0)) + 1 for a in actions if isinstance(a.get('seq'), (int, float))])
-    actions = (actions + [{'seq': seq, 'action': body['action'], 'id': message_id, 'time': stamp}])[-CHAT_ACTIONS_KEPT:]
-    temporary = CHAT_MODERATION_FILE.with_name(CHAT_MODERATION_FILE.name + '.tmp')
-    temporary.write_text(json.dumps({'actions': actions}) + '\n', encoding='utf-8')
-    os.chmod(temporary, 0o640)
-    os.replace(temporary, CHAT_MODERATION_FILE)
+    # O servidor HTTP atende em paralelo: dois cliques juntos não podem perder uma ação.
+    with chat_actions_lock:
+        try:
+            actions = json.loads(CHAT_MODERATION_FILE.read_text(encoding='utf-8')).get('actions', [])
+        except (OSError, ValueError, AttributeError):
+            actions = []
+        actions = [a for a in actions if isinstance(a, dict)]
+        # O número cresce com o relógio: mesmo se este arquivo sumir, a ação nova passa das já aplicadas.
+        seq = max([int(time.time() * 1000)] + [int(a.get('seq', 0)) + 1 for a in actions if isinstance(a.get('seq'), (int, float))])
+        actions = (actions + [{'seq': seq, 'action': body['action'], 'id': message_id, 'time': stamp}])[-CHAT_ACTIONS_KEPT:]
+        temporary = CHAT_MODERATION_FILE.with_name(CHAT_MODERATION_FILE.name + '.tmp')
+        temporary.write_text(json.dumps({'actions': actions}) + '\n', encoding='utf-8')
+        os.chmod(temporary, 0o640)
+        os.replace(temporary, CHAT_MODERATION_FILE)
     return seq
+
+
+chat_actions_lock = threading.Lock()
 
 
 def read_profiles():

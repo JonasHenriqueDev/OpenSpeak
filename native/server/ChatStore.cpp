@@ -2,6 +2,7 @@
 
 #include "Protocol.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -20,10 +21,21 @@ void ChatStore::setDir(const QString &dir)
     if (m_dir.isEmpty())
         return;
     QDir().mkpath(QDir(m_dir).filePath(QStringLiteral("images")));
-    QFile file(QDir(m_dir).filePath(QStringLiteral("chat.json")));
-    if (!file.open(QIODevice::ReadOnly))
+    const QString path = QDir(m_dir).filePath(QStringLiteral("chat.json"));
+    QFile file(path);
+    if (!file.exists())
+        return; // primeira vez
+    QJsonParseError error{};
+    const QJsonDocument doc = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll(), &error) : QJsonDocument();
+    file.close();
+    if (!doc.isObject()) {
+        // Ilegível: guarda de lado em vez de sobrescrever com um chat vazio na próxima mensagem.
+        const QString backup = path + QStringLiteral(".ilegivel-%1").arg(QDateTime::currentMSecsSinceEpoch());
+        QFile::rename(path, backup);
+        qWarning().noquote() << "chat: não foi possível ler" << path << "(" << error.errorString() << "); guardado em" << backup;
         return;
-    const QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
+    }
+    const QJsonObject json = doc.object();
     m_nextId = std::max(1, json.value("nextId").toInt(1));
     m_moderationSeq = qint64(json.value("moderationSeq").toDouble());
     for (const QJsonValue &v : json.value("messages").toArray()) {
@@ -140,8 +152,10 @@ void ChatStore::save() const
     if (m_dir.isEmpty())
         return;
     QSaveFile file(QDir(m_dir).filePath(QStringLiteral("chat.json")));
-    if (!file.open(QIODevice::WriteOnly))
+    if (!file.open(QIODevice::WriteOnly)) {
+        qWarning().noquote() << "chat: não foi possível gravar" << file.fileName();
         return;
+    }
     const QJsonObject json{{"version", 1}, {"nextId", m_nextId}, {"moderationSeq", double(m_moderationSeq)},
                            {"messages", messages()}};
     file.write(QJsonDocument(json).toJson(QJsonDocument::Compact));
@@ -154,10 +168,8 @@ void ChatStore::writeImage(int id, const QByteArray &image) const
     if (m_dir.isEmpty() || image.isEmpty())
         return;
     QSaveFile file(imagePath(id));
-    if (file.open(QIODevice::WriteOnly)) {
-        file.write(image);
-        file.commit();
-    }
+    if (!file.open(QIODevice::WriteOnly) || file.write(image) != image.size() || !file.commit())
+        qWarning().noquote() << "chat: não foi possível gravar a imagem" << imagePath(id);
 }
 
 void ChatStore::dropImage(Entry &entry)

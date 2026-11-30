@@ -48,8 +48,14 @@ Rectangle {
         return !!me.uid && uid === me.uid && nickname.toLowerCase() === (me.nickname || "").toLowerCase()
     }
     property int editingId: -1
+    property string editDraft: "" // texto a pôr no campo de edição (vazio = o da mensagem)
+    // Edição enviada: se o servidor recusar (limite, tamanho), reabre com o texto digitado.
+    property int pendingEditId: -1
+    property string pendingEditText: ""
+    Timer { id: pendingEditTimer; interval: 5000; onTriggered: root.pendingEditId = -1 }
     function startEdit(id, text) {
         root.error = ""
+        root.editDraft = text || ""
         root.editingId = id
     }
     function saveEdit(id, text, original, hasImage) {
@@ -57,10 +63,14 @@ Rectangle {
         root.editingId = -1
         if (trimmed === original.trim())
             return
-        if (!trimmed && !hasImage)
+        if (!trimmed && !hasImage) {
             deleteDialog.ask(id, "", original, false) // como no Discord: apagar o texto todo vira apagar
-        else
+        } else {
+            root.pendingEditId = id
+            root.pendingEditText = trimmed
+            pendingEditTimer.restart()
             Server.editChat(id, trimmed)
+        }
         Qt.callLater(input.forceActiveFocus)
     }
     // Seta para cima no campo vazio edita a minha última mensagem.
@@ -113,6 +123,10 @@ Rectangle {
     Connections {
         target: Server
         function onChatSendResult(ok, error) {
+            if (!ok && root.pendingEditId >= 0) {
+                root.startEdit(root.pendingEditId, root.pendingEditText)
+                root.pendingEditId = -1
+            }
             if (ok && root.sending && input.text.trim() === root.sentText)
                 input.clear()
             root.sending = false
@@ -475,7 +489,7 @@ Rectangle {
                                         target: root
                                         function onEditingIdChanged() {
                                             if (root.editingId === row.messageId) {
-                                                editInput.text = row.text
+                                                editInput.text = root.editDraft || row.text
                                                 editInput.forceActiveFocus()
                                                 editInput.cursorPosition = editInput.length
                                             }

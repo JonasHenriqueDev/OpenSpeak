@@ -978,6 +978,8 @@ QJsonObject VirtualServer::cmdChatPin(Client &client, const QJsonObject &args)
     const bool pinned = args.value("pinned").toBool(true);
     if (pinned && !entry->message.value("pinned").toBool() && m_chatStore.pinnedCount() >= ChatPinnedMax)
         fail(rc::InvalidArgs, QStringLiteral("Já há %1 mensagens fixadas: desafixe uma antes.").arg(ChatPinnedMax));
+    if (!takeChatToken(client))
+        fail(rc::PermissionDenied, QStringLiteral("Calma! Espere um pouco antes de fixar de novo."));
     setChatPinned(entry->message.value("id").toInt(), pinned, shownName(client));
     return {};
 }
@@ -1018,8 +1020,10 @@ void VirtualServer::applyChatModeration(const QJsonArray &actions)
         const QString action = a.value("action").toString();
         if (action == QLatin1String("delete"))
             deleteChatMessage(id);
-        else if (action == QLatin1String("pin") || action == QLatin1String("unpin"))
-            setChatPinned(id, action == QLatin1String("pin"), QStringLiteral("Administrador"));
+        else if (action == QLatin1String("unpin"))
+            setChatPinned(id, false, QString());
+        else if (action == QLatin1String("pin") && m_chatStore.pinnedCount() < ChatPinnedMax)
+            setChatPinned(id, true, QStringLiteral("Administrador"));
     }
     m_chatStore.setModerationSeq(seq);
 }

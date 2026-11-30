@@ -192,6 +192,7 @@ void ConnectionHandler::applyView(const QJsonObject &d)
         const bool wasLoggedIn = m_loggedIn;
         const bool changedIdentity = d.value("restarted").toBool() || (m_loggedIn && m_ownClid != d.value("clid").toInt());
         const auto previous = m_streams;
+        const bool hadChat = wasLoggedIn && hasTextChat();
         m_ownClid = d.value("clid").toInt();
         const QJsonObject server = d.value("server").toObject();
         m_serverName = server.value("name").toString();
@@ -223,10 +224,13 @@ void ConnectionHandler::applyView(const QJsonObject &d)
         if (!wasLoggedIn) emit connectionChanged();
         emit changed();
         emit capabilitiesChanged();
-        if (hasTextChat())
-            loadChatHistory();
-        else
+        // O sync periódico (cloudview a cada 30 s) também passa por aqui: só baixa o
+        // histórico ao entrar, se o servidor reiniciou ou se o chat acabou de aparecer.
+        // Na retomada, o que chegou durante a queda vem nas notificações guardadas.
+        if (!hasTextChat())
             m_chat.clear();
+        else if (!wasLoggedIn || changedIdentity || !hadChat)
+            loadChatHistory();
 }
 
 void ConnectionHandler::disconnectFromServer() { m_connection.close(); }
@@ -389,6 +393,11 @@ bool ConnectionHandler::sendChatImage(const QUrl &file, const QString &text)
     QFile in(path);
     if (!in.open(QIODevice::ReadOnly))
         return false;
+    // Foto de câmera cabe com folga; arquivo gigante travaria a interface lendo e decodificando.
+    if (in.size() > 64LL * 1024 * 1024) {
+        emit chatSendResult(false, tr("Arquivo grande demais para o chat."));
+        return true;
+    }
     const QByteArray bytes = in.readAll();
     const QImage first = QImage::fromData(bytes);
     if (first.isNull())
@@ -418,6 +427,9 @@ bool ConnectionHandler::sendChatClipboardImage(const QString &text)
     const QMimeData *mime = clipboard->mimeData();
     if (mime && mime->hasUrls() && !mime->urls().isEmpty() && mime->urls().first().isLocalFile())
         return sendChatImage(mime->urls().first(), text);
+    // Excel, Word e afins põem texto e uma imagem juntos: aí o certo é colar o texto.
+    if (!mime || !mime->hasImage() || mime->hasText())
+        return false;
     const QImage image = clipboard->image();
     if (image.isNull())
         return false;

@@ -33,6 +33,23 @@ bool isDataImage(const QString &value, const QStringList &types)
     return true;
 }
 
+/// Os primeiros bytes batem com o tipo declarado no data URL (validado por isDataImage)?
+/// Evita que lixo com cabeçalho de imagem chegue aos decodificadores de todos os clientes.
+bool hasImageSignature(const QString &type, const QString &dataUrl)
+{
+    const qsizetype comma = dataUrl.indexOf(QLatin1Char(','));
+    const QByteArray head = QByteArray::fromBase64(dataUrl.mid(comma + 1, 24).toLatin1());
+    if (type == QLatin1String("png"))
+        return head.startsWith("\x89PNG\r\n\x1a\n");
+    if (type == QLatin1String("jpeg"))
+        return head.startsWith("\xff\xd8\xff");
+    if (type == QLatin1String("gif"))
+        return head.startsWith("GIF87a") || head.startsWith("GIF89a");
+    if (type == QLatin1String("webp"))
+        return head.startsWith("RIFF") && head.mid(8, 4) == "WEBP";
+    return false;
+}
+
 QString cleanString(const QJsonValue &v, int maxLength)
 {
     if (!v.isString())
@@ -871,6 +888,8 @@ QJsonObject VirtualServer::cmdChatSend(Client &client, const QJsonObject &args)
         const int width = clampInt(args.value("imageWidth"), 1, 16384, 0);
         const int height = clampInt(args.value("imageHeight"), 1, 16384, 0);
         const QString type = image.mid(11, image.indexOf(QLatin1Char(';')) - 11);
+        if (!hasImageSignature(type, image))
+            fail(rc::InvalidArgs, QStringLiteral("o conteúdo não é uma imagem %1").arg(type));
         imageInfo = QJsonObject{{"type", type}, {"width", width}, {"height", height}};
     }
     if (text.isEmpty() && image.isEmpty())
@@ -881,7 +900,7 @@ QJsonObject VirtualServer::cmdChatSend(Client &client, const QJsonObject &args)
     const QJsonObject message{{"id", m_nextChatId++}, {"clid", client.clid}, {"nickname", client.nickname},
                               {"name", shownName(client)}, {"color", nameColor(client)},
                               {"time", double(nowMs())}, {"text", text}, {"image", imageInfo}};
-    m_chat.push_back({message, image});
+    m_chat.push_back({message, image.toLatin1()}); // base64 é ASCII: 1 byte por caractere
     m_chatImageBytes += image.size();
     // Imagens expiram antes das mensagens: o texto é leve, a imagem não.
     for (auto &old : m_chat) {
@@ -913,7 +932,7 @@ QJsonObject VirtualServer::cmdChatImage(Client &, const QJsonObject &args)
     const int id = args.value("id").toInt();
     for (const auto &m : m_chat)
         if (m.message.value("id").toInt() == id && !m.image.isEmpty())
-            return {{"id", id}, {"image", m.image}};
+            return {{"id", id}, {"image", QString::fromLatin1(m.image)}};
     fail(rc::InvalidArgs, QStringLiteral("imagem expirada"));
 }
 

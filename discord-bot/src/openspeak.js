@@ -53,6 +53,9 @@ export const OPENSPEAK_FACTS = [
   'Chat de texto (1.0.55): um chat único para o servidor inteiro, no estilo do Discord, aberto pelo balão na barra de cima '
     + '(ou Ctrl+J). Manda texto, imagens e GIFs (botão +, arrastar o arquivo ou colar com Ctrl+V); clicar na imagem amplia. '
     + 'As mensagens ficam só na memória do servidor (as últimas 200) e somem quando ele reinicia. Só no app para Windows, não no site.',
+  'Visual sorteado (1.0.55): quem entra sem perfil ganha na entrada uma foto animada, um banner animado no card e uma cor de nome '
+    + 'sorteados (desenhos próprios que já vêm no app). Quem tem perfil continua com o seu. O administrador pode desligar o chat e o '
+    + 'visual sorteado pelo painel do servidor, e o app esconde na hora.',
   'Perfis (1.0.22+): defina uma senha em Preferências › Perfil para reservar seu apelido; depois o login pede essa senha. '
     + 'O perfil tem nome de exibição, cor, descrição, foto (pode ser GIF de até 320 KB) e banner (imagem ou GIF), mostrados num card.',
   'Interface: previews livres (arrastar e redimensionar), botão Organizar (alinha; um segundo clique deixa todos do mesmo tamanho), '

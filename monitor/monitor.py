@@ -103,7 +103,7 @@ def read_features():
     """Funções ligadas no servidor; arquivo ausente ou inválido = tudo ligado (como o servidor entende)."""
     try:
         data = json.loads(FEATURES_FILE.read_text(encoding='utf-8'))
-    except (FileNotFoundError, ValueError):
+    except (OSError, ValueError):
         data = {}
     if not isinstance(data, dict):
         data = {}
@@ -432,7 +432,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, json.dumps({'error': str(exc) or 'Pedido inválido.'}).encode(), 'application/json')
             return
         except OSError as exc:
-            self.reply(500, json.dumps({'error': f'Não foi possível gravar a senha: {exc.strerror}'}).encode(), 'application/json')
+            what = 'as funções' if path == '/monitor/api/features' else 'a senha'
+            self.reply(500, json.dumps({'error': f'Não foi possível gravar {what}: {exc.strerror}'}).encode(), 'application/json')
             return
         print('Senha do servidor alterada pelo painel', flush=True)
         self.reply(200, json.dumps({'password': password}).encode(), 'application/json')

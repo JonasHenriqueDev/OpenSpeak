@@ -574,6 +574,8 @@ private slots:
         QCOMPARE(expectError(a, "chatsend", {{"text", QString(ChatTextMax + 1, QLatin1Char('x'))}}), rc::PayloadTooLarge);
         QCOMPARE(expectError(a, "chatsend", {{"image", "data:image/svg+xml;base64,AAAA"}}), rc::InvalidArgs);
         QCOMPARE(expectError(a, "chatsend", {{"image", "javascript:alert(1)"}}), rc::InvalidArgs);
+        QCOMPARE(expectError(a, "chatsend", {{"image", "data:image/png;base64,R0lGODlh"}}), rc::InvalidArgs); // GIF dizendo ser PNG
+        QCOMPARE(expectError(a, "chatsend", {{"image", "data:image/jpeg;base64,AAAAAAAA"}}), rc::InvalidArgs);
         QCOMPARE(expectError(a, "chatimage", {{"id", 999}}), rc::InvalidArgs);
     }
 

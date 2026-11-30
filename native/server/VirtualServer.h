@@ -116,7 +116,7 @@ private:
     };
     struct ChatMessage {
         QJsonObject message; // o que vai para os clientes (sem a imagem)
-        QString image;       // data URL; vazia = sem imagem ou já expirada
+        QByteArray image;    // data URL (ASCII); vazia = sem imagem ou já expirada
     };
     struct Channel {
         int cid = 0;

@@ -34,36 +34,54 @@ Rectangle {
     // Texto puro → HTML seguro: escapa tudo e só então transforma endereços em links.
     function richText(text) {
         const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
-        const linked = escaped.replace(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]/g, function(url) {
+        // O link para antes de <, > e aspas (já escapados) e de pontuação no fim.
+        const linked = escaped.replace(/\bhttps?:\/\/(?:(?!&(?:lt|gt|quot);)[^\s<])+/g, function(match) {
+            const url = match.replace(/[.,;:!?)\]']+$/, "")
             return '<a href="' + url + '" style="color:' + Theme.accent + '; text-decoration:none">' + url + "</a>"
+                    + match.slice(url.length)
         })
         return linked.replace(/\n/g, "<br>")
     }
-    function send() {
-        const text = input.text.trim()
-        if (!text)
-            return
+    // O campo só é limpo quando o servidor aceita: recusado (limite, tamanho), o texto continua lá.
+    property string sentText: ""
+    property bool sending: false
+    function sent(text) {
         root.error = ""
-        Server.sendChat(text)
-        input.clear()
+        root.sentText = text
+        root.sending = true
         root.stickToEnd = true
     }
-    function sendFiles(urls) {
-        root.error = ""
+    function send() {
         const text = input.text.trim()
+        if (!text || root.sending)
+            return
+        sent(text)
+        Server.sendChat(text)
+    }
+    function sendFiles(urls) {
+        if (urls.length > 5) {
+            root.error = "Mande no máximo 5 imagens de cada vez."
+            return
+        }
+        const text = input.text.trim()
+        root.error = ""
         for (let i = 0; i < urls.length; ++i) {
+            if (i === 0)
+                sent(text)
             if (!Server.sendChatImage(urls[i], i === 0 ? text : "")) {
+                root.sending = false
                 root.error = "Não deu para abrir esse arquivo como imagem."
                 return
             }
         }
-        input.clear()
-        root.stickToEnd = true
     }
 
     Connections {
         target: Server
         function onChatSendResult(ok, error) {
+            if (ok && root.sending && input.text.trim() === root.sentText)
+                input.clear()
+            root.sending = false
             if (!ok)
                 root.error = error
         }
@@ -464,12 +482,12 @@ Rectangle {
                                 event.accepted = true
                             } else if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) {
                                 // Imagem na área de transferência vai direto; texto cola normalmente.
-                                if (Server.sendChatClipboardImage(input.text)) {
-                                    root.error = ""
-                                    input.clear()
-                                    root.stickToEnd = true
+                                const text = input.text.trim()
+                                root.sent(text)
+                                if (Server.sendChatClipboardImage(text))
                                     event.accepted = true
-                                }
+                                else
+                                    root.sending = false
                             }
                         }
                     }

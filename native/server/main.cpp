@@ -142,11 +142,11 @@ int main(int argc, char *argv[])
         qInfo().noquote() << QStringLiteral("[openspeak] login do Discord: app %1").arg(options.discordClientId);
     if (!options.passwordFile.isEmpty())
         qInfo().noquote() << QStringLiteral("[openspeak] senha do servidor em %1 (relida a cada login)").arg(options.passwordFile);
-    if (!options.featuresFile.isEmpty())
-        qInfo().noquote() << QStringLiteral("[openspeak] funções ligáveis pelo painel em %1").arg(options.featuresFile);
     else
         qInfo().noquote() << (options.password.isEmpty() ? QStringLiteral("[openspeak] servidor aberto (sem OPENSPEAK_PASSWORD)")
                                                          : QStringLiteral("[openspeak] servidor privado: login exige senha"));
+    if (!options.featuresFile.isEmpty())
+        qInfo().noquote() << QStringLiteral("[openspeak] funções ligáveis pelo painel em %1").arg(options.featuresFile);
     qInfo().noquote() << QStringLiteral("[openspeak] perfis em %1").arg(options.profilesFile);
     qInfo().noquote() << (logs ? QStringLiteral("[openspeak] registros do servidor e dos clientes em %1").arg(logs->dir())
                                : QStringLiteral("[openspeak] registros em arquivo desligados (OPENSPEAK_LOG_DIR=off)"));

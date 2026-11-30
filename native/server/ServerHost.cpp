@@ -302,7 +302,10 @@ void ServerHost::reloadFeatures()
     // Arquivo ausente ou ilegível vale como "tudo ligado": o padrão de quem nunca mexeu no painel.
     VirtualServer::Features features;
     QFile file(m_options.featuresFile);
-    if (file.open(QIODevice::ReadOnly)) {
+    if (!file.open(QIODevice::ReadOnly)) {
+        if (file.exists())
+            return; // existe mas não abriu agora (troca atômica, permissão): fica como estava
+    } else {
         const QJsonObject json = QJsonDocument::fromJson(file.read(4096)).object();
         features.textChat = json.value("textChat").toBool(true);
         features.guestLook = json.value("guestLook").toBool(true);

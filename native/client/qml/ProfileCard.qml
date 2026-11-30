@@ -9,6 +9,9 @@ Popup {
     property var person: ({})
     property var media: ({})
     property point anchorPoint
+    // Banner do perfil; sem perfil, o sorteado pelo servidor (arte embutida no app).
+    readonly property string bannerSource: media.banner
+        || (person.guestBanner >= 0 ? "qrc:/guest/banner-" + person.guestBanner + ".gif" : "")
 
     function place() {
         x = Math.min(anchorPoint.x, Overlay.overlay.width - width - 8)
@@ -47,8 +50,8 @@ Popup {
         spacing: 8
         ProfileBanner {
             objectName: "profileCardBanner"
-            visible: !!root.media.banner
-            source: root.media.banner || ""
+            visible: !!root.bannerSource
+            source: root.bannerSource
             Layout.fillWidth: true
             Layout.preferredHeight: 112
             Layout.leftMargin: -15
@@ -56,7 +59,7 @@ Popup {
             Layout.topMargin: -15
         }
         Avatar {
-            Layout.topMargin: root.media.banner ? -44 : 0
+            Layout.topMargin: root.bannerSource ? -44 : 0
             source: root.person.avatar || ""
             animatedSource: root.media.avatarAnimated || ""
             name: root.person.name || ""

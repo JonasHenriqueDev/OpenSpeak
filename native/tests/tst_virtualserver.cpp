@@ -175,6 +175,30 @@ private slots:
         QVERIFY(found); // o apelido é o da reivindicação, sem variar a caixa
     }
 
+    void guestGetsRandomLookUntilClaimingProfile()
+    {
+        QSet<int> banners;
+        for (int i = 0; i < 40; ++i) {
+            const int clid = server->connect();
+            const QJsonObject view = server->handle(clid, "login", {{"nickname", QStringLiteral("g%1").arg(i)}, {"uid", "u"}});
+            for (const QJsonValue &v : view.value("clients").toArray()) {
+                const QJsonObject c = v.toObject();
+                if (c.value("clid").toInt() != clid)
+                    continue;
+                const int banner = c.value("guest").toObject().value("banner").toInt(-1);
+                QVERIFY(banner >= 0 && banner < GuestBannerCount);
+                banners.insert(banner);
+            }
+        }
+        QVERIFY2(banners.size() > 1, "o banner é sorteado");
+
+        const int jonas = login("Jonas"), other = login("other");
+        server->handle(jonas, "setprofilepassword", {{"password", "segredo"}});
+        const QJsonObject claimed = notes(other, "notifyclientupdated").last().value("client").toObject();
+        QVERIFY(claimed.value("hasProfile").toBool());
+        QVERIFY(claimed.value("guest").isNull()); // quem tem perfil não muda
+    }
+
     void profileNicknameCannotChangeOrBeTaken()
     {
         const int jonas = login("Jonas");

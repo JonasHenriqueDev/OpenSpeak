@@ -14,7 +14,7 @@ Rectangle {
     ProfileCard { id: profileCard }
     Component.onCompleted: {
         if (DebugOpen === "profile-card")
-            Qt.callLater(() => profileCard.openFor({ name: "Teste", nickname: "teste", description: "Descrição", uid: "u" }, root))
+            Qt.callLater(() => profileCard.openFor({ name: "Teste", nickname: "teste", description: "Descrição", uid: "u", guestBanner: 3 }, root))
     }
 
     Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.border }

@@ -322,6 +322,7 @@ QJsonObject VirtualServer::cmdLogin(Client &client, const QJsonObject &args)
         client.profile = ProfileStore::key(nickname);
     }
     client.nickname = profile ? profile->nickname : nickname;
+    client.guestBanner = int(QRandomGenerator::global()->bounded(GuestBannerCount));
     client.uid = uid;
     client.cid = m_defaultChannel;
     client.loggedIn = true;
@@ -1052,7 +1053,8 @@ QJsonObject VirtualServer::publicClient(const Client &c) const
             {"color", profile ? profile->color : QString()},
             {"description", profile ? profile->description : QString()},
             {"avatar", profile ? profile->avatar : QString()},
-            {"mediaTag", profile ? profile->mediaTag : QString()}};
+            {"mediaTag", profile ? profile->mediaTag : QString()},
+            {"guest", profile ? QJsonValue(QJsonValue::Null) : QJsonValue(QJsonObject{{"banner", c.guestBanner}})}};
 }
 
 QJsonObject VirtualServer::publicStream(const Stream &s) const

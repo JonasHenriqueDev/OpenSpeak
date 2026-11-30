@@ -50,10 +50,15 @@ QVariantMap streamToVariant(const StreamInfo &s)
 
 static ClientInfo clientFromJson(const QJsonObject &c)
 {
-    return {c.value("clid").toInt(), c.value("cid").toInt(), c.value("nickname").toString(), c.value("uid").toString(),
-            c.value("identity").toString(), c.value("pingMs").isDouble() ? c.value("pingMs").toDouble() : -1,
-            c.value("hasProfile").toBool(), c.value("displayName").toString(), c.value("color").toString(),
-            c.value("description").toString(), c.value("avatar").toString(), c.value("mediaTag").toString()};
+    ClientInfo info{c.value("clid").toInt(), c.value("cid").toInt(), c.value("nickname").toString(), c.value("uid").toString(),
+                    c.value("identity").toString(), c.value("pingMs").isDouble() ? c.value("pingMs").toDouble() : -1,
+                    c.value("hasProfile").toBool(), c.value("displayName").toString(), c.value("color").toString(),
+                    c.value("description").toString(), c.value("avatar").toString(), c.value("mediaTag").toString()};
+    // Quem tem perfil nunca usa o visual sorteado, mesmo que o servidor mande.
+    const QJsonObject guest = c.value("guest").toObject();
+    if (!info.hasProfile && guest.value("banner").isDouble())
+        info.guestBanner = std::clamp(guest.value("banner").toInt(), 0, GuestBannerCount - 1);
+    return info;
 }
 
 ConnectionHandler::ConnectionHandler(QObject *parent) : QObject(parent)
@@ -478,7 +483,7 @@ QVariantMap ConnectionHandler::clientCard(int clid) const
         return {};
     return {{"clid", c->clid}, {"nickname", c->nickname}, {"name", c->shownName()}, {"uid", c->uid}, {"identity", c->identity},
             {"me", c->clid == m_ownClid}, {"pingMs", c->pingMs}, {"avatar", c->avatar}, {"description", c->description},
-            {"color", c->color}, {"mediaTag", c->mediaTag}};
+            {"color", c->color}, {"mediaTag", c->mediaTag}, {"guestBanner", c->guestBanner}};
 }
 
 QVariantMap ConnectionHandler::ownProfile() const
@@ -488,7 +493,7 @@ QVariantMap ConnectionHandler::ownProfile() const
         return {};
     return {{"nickname", c->nickname}, {"hasProfile", c->hasProfile}, {"displayName", c->displayName},
             {"color", c->color}, {"description", c->description}, {"avatar", c->avatar},
-            {"clid", c->clid}, {"mediaTag", c->mediaTag}};
+            {"clid", c->clid}, {"mediaTag", c->mediaTag}, {"guestBanner", c->guestBanner}};
 }
 
 int ConnectionHandler::ownChannel() const
@@ -544,7 +549,7 @@ QVariantList ConnectionHandler::tree() const
             clientList.append(QVariantMap{{"clid", c.clid}, {"nickname", c.nickname}, {"name", c.shownName()}, {"uid", c.uid}, {"identity", c.identity},
                                           {"me", c.clid == m_ownClid}, {"streams", streams}, {"pingMs", c.pingMs},
                                           {"avatar", c.avatar}, {"description", c.description}, {"color", c.color},
-                                          {"mediaTag", c.mediaTag}});
+                                          {"mediaTag", c.mediaTag}, {"guestBanner", c.guestBanner}});
         }
         out.append(QVariantMap{{"cid", ch.cid}, {"name", ch.name}, {"description", ch.description},
                                {"current", ch.cid == own}, {"streamCount", streamCount}, {"clients", clientList}});

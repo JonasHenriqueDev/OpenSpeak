@@ -10,7 +10,7 @@ Item {
     Loader {
         anchors.fill: parent
         active: !!root.source
-        sourceComponent: root.source.startsWith("data:image/gif") ? animated : still
+        sourceComponent: root.source.startsWith("data:image/gif") || root.source.endsWith(".gif") ? animated : still
     }
     Component {
         id: still

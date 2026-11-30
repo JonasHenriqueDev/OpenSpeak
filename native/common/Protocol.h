@@ -78,6 +78,11 @@ constexpr qint64 ChatImageStoreBytes = 32LL * 1024 * 1024; // passou disso, as i
 constexpr int ChatBurst = 5;     // mensagens seguidas antes do limite
 constexpr int ChatRatePerSec = 1; // depois, uma por segundo
 
+/// Visual sorteado para quem entra sem perfil: o servidor escolhe na entrada e manda em
+/// publicClient.guest {banner, ...}; a arte vem embutida no app (scripts/gen_guest_art.py),
+/// então só o número viaja. Quem tem perfil nunca recebe `guest`.
+constexpr int GuestBannerCount = 8;
+
 /// clid reservado do servidor como par WebRTC nos streams SFU (`streamsignaling`/`peerClid`).
 constexpr int RelayClid = 0;
 

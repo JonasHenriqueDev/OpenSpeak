@@ -35,6 +35,7 @@ struct ClientInfo {
     QString description;
     QString avatar; // data URL
     QString mediaTag; // banner: vazio = sem mídia para baixar
+    int guestBanner = -1; // sem perfil: banner sorteado pelo servidor (qrc:/guest/banner-N.gif)
 
     /// Nome que a sala mostra: o de exibição do perfil ou o apelido.
     QString shownName() const { return displayName.isEmpty() ? nickname : displayName; }

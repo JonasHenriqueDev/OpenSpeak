@@ -49,6 +49,9 @@ set_source_files_properties(assets/OpenSpeak.rc PROPERTIES OBJECT_DEPENDS "${CMA
 # Efeitos sonoros (gerados por scripts/gen_sounds.py), servidos em qrc:/sounds/<tema>/<evento>.wav.
 file(GLOB OPENSPEAK_SOUNDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/sounds/*/*.wav")
 qt_add_resources(OpenSpeak app_sounds PREFIX "/" BASE assets FILES ${OPENSPEAK_SOUNDS})
+# Visual sorteado para quem entra sem perfil (scripts/gen_guest_art.py), em qrc:/guest/.
+file(GLOB OPENSPEAK_GUEST_ART RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/guest/*")
+qt_add_resources(OpenSpeak app_guest_art PREFIX "/" BASE assets FILES ${OPENSPEAK_GUEST_ART})
 # Novidades da versão (Atualizações › Novidades), em qrc:/changelog.md.
 set_source_files_properties(../CHANGELOG.md PROPERTIES QT_RESOURCE_ALIAS changelog.md)
 qt_add_resources(OpenSpeak app_changelog PREFIX "/" FILES ../CHANGELOG.md)

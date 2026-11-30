@@ -241,7 +241,6 @@ const STRINGS = {
   'video.viewers.join_request': 'Pedidos para entrar',
   'video.viewers.join_request.empty': 'Nenhum pedido pendente',
 
-  'app.server.mode.sfu': 'Servidor com relay (SFU): as transmissões vão pelo servidor, e o seu upload não cresce com cada espectador.',
   'app.server.mode.p2p': 'Este servidor só oferece P2P: o vídeo vai direto do seu PC para cada espectador.',
   'app.tray.open': 'Abrir OpenSpeak',
   'app.tray.stop': 'Parar transmissão',

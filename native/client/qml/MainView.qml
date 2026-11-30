@@ -45,7 +45,7 @@ Rectangle {
                 anchors.leftMargin: 12
                 anchors.rightMargin: 8
                 spacing: 10
-                // Ícone do servidor que também oculta/mostra a lista de canais e usuários.
+                // Ícone de usuários que oculta/mostra a lista de canais e usuários.
                 ToolButton {
                     id: userListButton
                     objectName: "toggleUserList"
@@ -63,9 +63,9 @@ Rectangle {
                     }
                     Icon {
                         anchors.centerIn: parent
-                        name: "server"
-                        size: 16
-                        color: userListButton.hovered ? Theme.text : Theme.textDim
+                        name: "users"
+                        size: 18
+                        color: Theme.text
                     }
                     readonly property string tip: Settings.showUserList ? "Ocultar lista de usuários (Ctrl+B)" : "Mostrar lista de usuários (Ctrl+B)"
                     Accessible.name: tip

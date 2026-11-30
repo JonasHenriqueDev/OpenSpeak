@@ -29,28 +29,6 @@ Rectangle {
             padding: 6
             spacing: 2
 
-            RowLayout {
-                width: parent.width - 12
-                height: 34
-                spacing: 8
-                Item { width: 2 }
-                Icon { name: "server"; color: Theme.gold }
-                Label { text: Server.serverName; font.weight: Font.DemiBold; color: Theme.text; Layout.fillWidth: true; elide: Text.ElideRight }
-                // Servidor com relay: as transmissões vão todas por ele (SFU).
-                Rectangle {
-                    visible: Server.hasStreamingSFU
-                    radius: 4
-                    color: Theme.accentSoft
-                    implicitWidth: modeLabel.implicitWidth + 12
-                    implicitHeight: 18
-                    Label { id: modeLabel; anchors.centerIn: parent; text: "SFU"; color: Theme.accent; font.pixelSize: 11; font.weight: Font.Bold }
-                    HoverHandler { id: modeHover }
-                    ToolTip.visible: modeHover.hovered
-                    ToolTip.delay: 250
-                    ToolTip.text: I18n.t("app.server.mode.sfu")
-                }
-            }
-
             Repeater {
                 model: Server.tree
                 delegate: Column {

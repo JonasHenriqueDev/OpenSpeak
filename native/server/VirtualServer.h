@@ -102,6 +102,7 @@ private:
         qint64 chatAt = 0;
         int guestBanner = 0; // sorteados na entrada; só valem sem perfil
         int guestAvatar = 0;
+        QString guestColor;
     };
     struct ChatMessage {
         QJsonObject message; // o que vai para os clientes (sem a imagem)
@@ -192,7 +193,7 @@ private:
     void checkProfilePassword(const QString &key, const QJsonValue &password);
     /// Nome que a sala mostra: o de exibição do perfil ou o apelido.
     QString shownName(const Client &c) const;
-    /// Cor do nome que a sala mostra (a do perfil; vazia = cor padrão do tema).
+    /// Cor do nome que a sala mostra: a do perfil (vazia = cor padrão do tema) ou a sorteada sem perfil.
     QString nameColor(const Client &c) const;
     QJsonObject publicClient(const Client &c) const;
     QJsonObject publicStream(const Stream &s) const;

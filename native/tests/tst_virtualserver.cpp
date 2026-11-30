@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -178,6 +179,7 @@ private slots:
     void guestGetsRandomLookUntilClaimingProfile()
     {
         QSet<int> banners, avatars;
+        QSet<QString> colors;
         for (int i = 0; i < 40; ++i) {
             const int clid = server->connect();
             const QJsonObject view = server->handle(clid, "login", {{"nickname", QStringLiteral("g%1").arg(i)}, {"uid", "u"}});
@@ -191,10 +193,17 @@ private slots:
                 const int avatar = c.value("guest").toObject().value("avatar").toInt(-1);
                 QVERIFY(avatar >= 0 && avatar < GuestAvatarCount);
                 avatars.insert(avatar);
+                const QString color = c.value("guest").toObject().value("color").toString();
+                QVERIFY2(QRegularExpression(QStringLiteral("^#[0-9a-f]{6}$")).match(color).hasMatch(), qPrintable(color));
+                colors.insert(color);
+                // A cor sorteada também vai no chat.
+                if (i == 0)
+                    QCOMPARE(server->handle(clid, "chatsend", {{"text", "oi"}}).value("message").toObject().value("color").toString(), color);
             }
         }
         QVERIFY2(banners.size() > 1, "o banner é sorteado");
         QVERIFY2(avatars.size() > 1, "a foto é sorteada");
+        QVERIFY2(colors.size() > 1, "a cor é sorteada");
 
         const int jonas = login("Jonas"), other = login("other");
         server->handle(jonas, "setprofilepassword", {{"password", "segredo"}});

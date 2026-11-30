@@ -8,6 +8,7 @@
 #include <QImage>
 #include <QImageReader>
 #include <QMimeData>
+#include <QRegularExpression>
 #include <QPainter>
 #include <QUrl>
 
@@ -60,6 +61,9 @@ static ClientInfo clientFromJson(const QJsonObject &c)
         info.guestBanner = std::clamp(guest.value("banner").toInt(), 0, GuestBannerCount - 1);
     if (!info.hasProfile && guest.value("avatar").isDouble())
         info.guestAvatar = std::clamp(guest.value("avatar").toInt(), 0, GuestAvatarCount - 1);
+    static const QRegularExpression hexColor(QStringLiteral("^#[0-9a-fA-F]{6}$"));
+    if (!info.hasProfile && hexColor.match(guest.value("color").toString()).hasMatch())
+        info.guestColor = guest.value("color").toString();
     return info;
 }
 
@@ -485,7 +489,7 @@ QVariantMap ConnectionHandler::clientCard(int clid) const
         return {};
     return {{"clid", c->clid}, {"nickname", c->nickname}, {"name", c->shownName()}, {"uid", c->uid}, {"identity", c->identity},
             {"me", c->clid == m_ownClid}, {"pingMs", c->pingMs}, {"avatar", c->shownAvatar()}, {"description", c->description},
-            {"color", c->color}, {"mediaTag", c->mediaTag}, {"guestBanner", c->guestBanner}, {"guestAvatar", c->guestAvatar}};
+            {"color", c->shownColor()}, {"mediaTag", c->mediaTag}, {"guestBanner", c->guestBanner}, {"guestAvatar", c->guestAvatar}};
 }
 
 QVariantMap ConnectionHandler::ownProfile() const
@@ -550,7 +554,7 @@ QVariantList ConnectionHandler::tree() const
             streamCount += streams.size();
             clientList.append(QVariantMap{{"clid", c.clid}, {"nickname", c.nickname}, {"name", c.shownName()}, {"uid", c.uid}, {"identity", c.identity},
                                           {"me", c.clid == m_ownClid}, {"streams", streams}, {"pingMs", c.pingMs},
-                                          {"avatar", c.shownAvatar()}, {"description", c.description}, {"color", c.color},
+                                          {"avatar", c.shownAvatar()}, {"description", c.description}, {"color", c.shownColor()},
                                           {"mediaTag", c.mediaTag}, {"guestBanner", c.guestBanner}, {"guestAvatar", c.guestAvatar}});
         }
         out.append(QVariantMap{{"cid", ch.cid}, {"name", ch.name}, {"description", ch.description},

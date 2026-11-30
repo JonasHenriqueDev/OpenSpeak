@@ -54,6 +54,13 @@ bool isOneOf(int v, std::initializer_list<int> values) { return std::find(values
 
 qint64 nowMs() { return QDateTime::currentMSecsSinceEpoch(); }
 
+/// Cores do nome sorteadas para quem entra sem perfil: vivas e legíveis no tema escuro.
+const QStringList GuestColors{
+    QStringLiteral("#f06595"), QStringLiteral("#cc5de8"), QStringLiteral("#9775fa"), QStringLiteral("#5c7cfa"),
+    QStringLiteral("#4dabf7"), QStringLiteral("#22b8cf"), QStringLiteral("#20c997"), QStringLiteral("#51cf66"),
+    QStringLiteral("#94d82d"), QStringLiteral("#fcc419"), QStringLiteral("#ff922b"), QStringLiteral("#ff6b6b"),
+};
+
 /// Compara pelos hashes, em tempo constante (não vaza o tamanho nem o prefixo).
 bool samePassword(const QString &given, const QString &expected)
 {
@@ -324,6 +331,7 @@ QJsonObject VirtualServer::cmdLogin(Client &client, const QJsonObject &args)
     client.nickname = profile ? profile->nickname : nickname;
     client.guestBanner = int(QRandomGenerator::global()->bounded(GuestBannerCount));
     client.guestAvatar = int(QRandomGenerator::global()->bounded(GuestAvatarCount));
+    client.guestColor = GuestColors.at(QRandomGenerator::global()->bounded(int(GuestColors.size())));
     client.uid = uid;
     client.cid = m_defaultChannel;
     client.loggedIn = true;
@@ -1039,7 +1047,7 @@ QString VirtualServer::shownName(const Client &c) const
 QString VirtualServer::nameColor(const Client &c) const
 {
     const ProfileStore::Profile *profile = c.profile.isEmpty() ? nullptr : m_profiles.find(c.nickname);
-    return profile ? profile->color : QString();
+    return profile ? profile->color : c.guestColor;
 }
 
 QJsonObject VirtualServer::publicClient(const Client &c) const
@@ -1055,7 +1063,7 @@ QJsonObject VirtualServer::publicClient(const Client &c) const
             {"description", profile ? profile->description : QString()},
             {"avatar", profile ? profile->avatar : QString()},
             {"mediaTag", profile ? profile->mediaTag : QString()},
-            {"guest", profile ? QJsonValue(QJsonValue::Null) : QJsonValue(QJsonObject{{"banner", c.guestBanner}, {"avatar", c.guestAvatar}})}};
+            {"guest", profile ? QJsonValue(QJsonValue::Null) : QJsonValue(QJsonObject{{"banner", c.guestBanner}, {"avatar", c.guestAvatar}, {"color", c.guestColor}})}};
 }
 
 QJsonObject VirtualServer::publicStream(const Stream &s) const

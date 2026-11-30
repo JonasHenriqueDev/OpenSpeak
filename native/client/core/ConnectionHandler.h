@@ -37,9 +37,12 @@ struct ClientInfo {
     QString mediaTag; // banner: vazio = sem mídia para baixar
     int guestBanner = -1; // sem perfil: banner sorteado pelo servidor (qrc:/guest/banner-N.gif)
     int guestAvatar = -1; // sem perfil: foto sorteada (qrc:/guest/avatar-N.png, animada em .gif)
+    QString guestColor;   // sem perfil: cor do nome sorteada
 
     /// Nome que a sala mostra: o de exibição do perfil ou o apelido.
     QString shownName() const { return displayName.isEmpty() ? nickname : displayName; }
+    /// Cor do nome que a sala mostra: a do perfil ou, sem perfil, a sorteada.
+    QString shownColor() const { return hasProfile ? color : guestColor; }
     /// Foto que a sala mostra: a do perfil ou, sem perfil, a capa da sorteada.
     QString shownAvatar() const
     {

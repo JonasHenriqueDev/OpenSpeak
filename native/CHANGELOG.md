@@ -1,3 +1,24 @@
+# OpenSpeak 1.0.55 — chat de texto e visual sorteado para quem não tem perfil
+
+- **Chat de texto:** um chat único para o servidor inteiro, no estilo do
+  Discord. Abra pelo balão na barra de cima (ou Ctrl+J). Dá para mandar texto,
+  imagens e GIFs: pelo botão +, arrastando o arquivo para o chat ou colando com
+  Ctrl+V. Clique numa imagem para vê-la grande. As mensagens aparecem agrupadas
+  por pessoa, com a foto e o nome colorido, e um contador mostra o que chegou
+  com o chat fechado. Elas ficam guardadas no servidor (as últimas 200) até ele
+  reiniciar.
+- **Visual sorteado para quem não tem perfil:** quem entra sem perfil ganha uma
+  foto animada, um banner animado no card e uma cor de nome sorteados na
+  entrada. Os desenhos são próprios e já vêm no app, então nada é baixado.
+  Quem tem perfil continua com o seu.
+- **Ligar e desligar pelo painel:** o administrador do servidor pode desligar o
+  chat ou o visual sorteado pelo painel do servidor; o app esconde ou mostra na
+  hora, sem precisar reconectar.
+- **Ícone de usuários:** o botão da barra de cima que esconde a lista de canais
+  e usuários agora usa um ícone de pessoas, mais fácil de reconhecer. A linha
+  com o nome do servidor e o selo SFU saiu do topo da lista de canais, já que o
+  nome aparece na barra de cima.
+
 # OpenSpeak 1.0.54 — botão da lista de usuários mais discreto
 
 - **Botão da lista de usuários no ícone do servidor:** o botão da 1.0.53 aparecia

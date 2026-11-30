@@ -15,6 +15,7 @@
 #include <QSet>
 #include <QString>
 
+#include <deque>
 #include <functional>
 #include <map>
 #include <stdexcept>
@@ -97,6 +98,12 @@ private:
         QString profile; // chave do perfil, se o cliente provou a senha
         double drawTokens = -1; // balde do `streamdraw` (-1 = cheio)
         qint64 drawAt = 0;
+        double chatTokens = -1; // balde do `chatsend` (-1 = cheio)
+        qint64 chatAt = 0;
+    };
+    struct ChatMessage {
+        QJsonObject message; // o que vai para os clientes (sem a imagem)
+        QString image;       // data URL; vazia = sem imagem ou já expirada
     };
     struct Channel {
         int cid = 0;
@@ -160,6 +167,10 @@ private:
     QJsonObject cmdStreamSignaling(Client &, const QJsonObject &);
     QJsonObject cmdStreamDraw(Client &, const QJsonObject &);
     bool takeDrawToken(Client &c);
+    QJsonObject cmdChatSend(Client &, const QJsonObject &);
+    QJsonObject cmdChatHistory(Client &, const QJsonObject &);
+    QJsonObject cmdChatImage(Client &, const QJsonObject &);
+    bool takeChatToken(Client &c);
 
     void applyConfig(Stream &s, const QJsonObject &args);
     Stream &stream(const QJsonValue &id);
@@ -179,6 +190,8 @@ private:
     void checkProfilePassword(const QString &key, const QJsonValue &password);
     /// Nome que a sala mostra: o de exibição do perfil ou o apelido.
     QString shownName(const Client &c) const;
+    /// Cor do nome que a sala mostra (a do perfil; vazia = cor padrão do tema).
+    QString nameColor(const Client &c) const;
     QJsonObject publicClient(const Client &c) const;
     QJsonObject publicStream(const Stream &s) const;
     void notify(int clid, const QString &cmd, const QJsonObject &args);
@@ -196,6 +209,9 @@ private:
     std::map<int, Client> m_clients;
     std::map<int, Channel> m_channels;
     std::map<QString, Stream> m_streams;
+    std::deque<ChatMessage> m_chat;
+    qint64 m_chatImageBytes = 0;
+    int m_nextChatId = 1;
     int m_nextClid = 1;
     int m_nextStreamId = 1;
     int m_defaultChannel = 1;

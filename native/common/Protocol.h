@@ -66,6 +66,18 @@ constexpr int DrawCoordMax = 10000;  // coordenadas normalizadas 0..10000 no qua
 constexpr int DrawWidthMax = 40;     // espessura em milésimos da altura do vídeo
 constexpr int DrawRatePerSec = 30;   // mensagens por segundo por cliente (balde com folga de 2 s)
 
+/// Chat de texto único do servidor (só na memória). `chatsend` {text, image?: data URL,
+/// imageWidth, imageHeight} → `notifychatmessage` {message} para todos; `chathistory`
+/// devolve as últimas mensagens e `chatimage` {id} baixa a imagem de uma delas (as
+/// mensagens só trazem image {type, width, height}).
+inline const QString CapTextChat = QStringLiteral("TEXT_CHAT");
+constexpr int ChatTextMax = 2000;
+constexpr int ChatHistoryMax = 200;
+constexpr int MaxChatImageBytes = 440 * 1024; // data URL; cabe numa mensagem do WebSocket
+constexpr qint64 ChatImageStoreBytes = 32LL * 1024 * 1024; // passou disso, as imagens mais antigas expiram
+constexpr int ChatBurst = 5;     // mensagens seguidas antes do limite
+constexpr int ChatRatePerSec = 1; // depois, uma por segundo
+
 /// clid reservado do servidor como par WebRTC nos streams SFU (`streamsignaling`/`peerClid`).
 constexpr int RelayClid = 0;
 

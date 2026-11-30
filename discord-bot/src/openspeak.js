@@ -50,6 +50,9 @@ export const OPENSPEAK_FACTS = [
   'Desenhar na transmissão (1.0.43): quem assiste pode desenhar por cima do vídeo (botão de lápis › Desenhar, '
     + 'com cores e "Apagar meus desenhos"); os outros espectadores veem ao vivo, quem transmite não vê. "Ocultar desenhos" fica no mesmo menu. '
     + 'O traço some sozinho em 10 s, a parte mais antiga primeiro (como o desenho no mapa do Dota 2/CS2).',
+  'Chat de texto (1.0.55): um chat único para o servidor inteiro, no estilo do Discord, aberto pelo balão na barra de cima '
+    + '(ou Ctrl+J). Manda texto, imagens e GIFs (botão +, arrastar o arquivo ou colar com Ctrl+V); clicar na imagem amplia. '
+    + 'As mensagens ficam só na memória do servidor (as últimas 200) e somem quando ele reinicia. Só no app para Windows, não no site.',
   'Perfis (1.0.22+): defina uma senha em Preferências › Perfil para reservar seu apelido; depois o login pede essa senha. '
     + 'O perfil tem nome de exibição, cor, descrição, foto (pode ser GIF de até 320 KB) e banner (imagem ou GIF), mostrados num card.',
   'Interface: previews livres (arrastar e redimensionar), botão Organizar (alinha; um segundo clique deixa todos do mesmo tamanho), '

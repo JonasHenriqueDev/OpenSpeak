@@ -1,6 +1,7 @@
 #pragma once
 // Espelho local do estado do servidor (canais, clientes, streams anunciados).
 
+#include "ChatModel.h"
 #include "Protocol.h"
 #include "MeshConnection.h"
 #include "ServerConnection.h"
@@ -9,6 +10,8 @@
 #include <QMap>
 #include <QObject>
 #include <QVariantList>
+
+class QImage;
 
 namespace openspeak {
 
@@ -73,6 +76,8 @@ class ConnectionHandler : public QObject {
     Q_PROPERTY(bool hasStreamingSFU READ hasStreamingSFU NOTIFY connectionChanged)
     Q_PROPERTY(bool hasProfiles READ hasProfiles NOTIFY connectionChanged)
     Q_PROPERTY(bool hasProfileMedia READ hasProfileMedia NOTIFY connectionChanged)
+    Q_PROPERTY(bool hasTextChat READ hasTextChat NOTIFY connectionChanged)
+    Q_PROPERTY(openspeak::ChatModel *chat READ chat CONSTANT)
     Q_PROPERTY(bool profilePasswordRequired READ profilePasswordRequired NOTIFY connectionChanged)
     Q_PROPERTY(QVariantMap ownProfile READ ownProfile NOTIFY changed)
     Q_PROPERTY(QVariantList tree READ tree NOTIFY changed)
@@ -131,6 +136,21 @@ public:
     bool hasProfileMedia() const { return m_capabilities.contains(CapProfileMedia); }
     bool hasClientLogs() const { return m_capabilities.contains(CapClientLogs); }
     bool hasStreamDraw() const { return m_capabilities.contains(CapStreamDraw); }
+    bool hasTextChat() const { return m_capabilities.contains(CapTextChat); }
+    ChatModel *chat() { return &m_chat; }
+
+    /// Manda uma mensagem de texto; o resultado (erro) vem em chatSendResult.
+    Q_INVOKABLE void sendChat(const QString &text);
+    /// Manda uma imagem (arquivo local) com um texto opcional. GIF vai intacto;
+    /// o resto vira JPEG de até 1600 px. Devolve false se não deu para abrir.
+    Q_INVOKABLE bool sendChatImage(const QUrl &file, const QString &text = {});
+    /// Manda a imagem da área de transferência (Ctrl+V); false se não houver imagem.
+    Q_INVOKABLE bool sendChatClipboardImage(const QString &text = {});
+    /// A linha da lista precisa da imagem dessa mensagem.
+    Q_INVOKABLE void loadChatImage(int id);
+    /// Dados de alguém que está na sala, no formato da árvore (card de perfil, foto
+    /// no chat); vazio se já saiu.
+    Q_INVOKABLE QVariantMap clientCard(int clid) const;
     /// O último login foi recusado por falta da senha do perfil (ou senha errada).
     bool profilePasswordRequired() const { return m_profilePasswordRequired; }
     QVariantMap ownProfile() const;
@@ -162,9 +182,16 @@ signals:
     void tailnetChanged();
     void profileResult(const QString &action, bool ok, const QString &error);
     void profileMediaReady(int clid, const QString &tag, const QVariantMap &media);
+    void chatSendResult(bool ok, const QString &error);
+    /// Mensagem nova de outra pessoa (para o contador de não lidas e o som).
+    void chatMessageReceived(int clid, const QString &name, const QString &text);
 
 private:
     QHash<QString, QVariantMap> m_profileMedia; // por mediaTag
+    ChatModel m_chat;
+    void sendChatPayload(QJsonObject args);
+    bool sendChatQImage(const QImage &image, const QString &text);
+    void loadChatHistory();
     void onNotification(const QString &cmd, const QJsonObject &args);
     void reset();
     void login();

@@ -139,6 +139,9 @@ const QHash<QString, VirtualServer::Handler> &VirtualServer::handlers()
         {QStringLiteral("streamunban"), &VirtualServer::cmdStreamUnban},
         {QStringLiteral("streamsignaling"), &VirtualServer::cmdStreamSignaling},
         {QStringLiteral("streamdraw"), &VirtualServer::cmdStreamDraw},
+        {QStringLiteral("chatsend"), &VirtualServer::cmdChatSend},
+        {QStringLiteral("chathistory"), &VirtualServer::cmdChatHistory},
+        {QStringLiteral("chatimage"), &VirtualServer::cmdChatImage},
     };
     return map;
 }
@@ -377,6 +380,7 @@ QJsonObject VirtualServer::view(const Client &client) const
         caps.append(CapStreamLayerPause);
     }
     caps.append(CapStreamDraw);
+    caps.append(CapTextChat);
     for (const auto &[cid, ch] : m_channels)
         channels.append(QJsonObject{{"cid", ch.cid}, {"order", ch.order}, {"name", ch.name}, {"description", ch.description}});
     for (const auto &[id, c] : m_clients)
@@ -810,6 +814,86 @@ bool VirtualServer::takeDrawToken(Client &c)
     return true;
 }
 
+// ------------------------------------------------------------ chat de texto
+
+// Um chat só para o servidor inteiro. A mensagem leva uma cópia do nome e da cor
+// do autor, para continuar legível depois que ele sair; a imagem fica guardada
+// aqui e cada cliente baixa com `chatimage` (o histórico não a repete).
+QJsonObject VirtualServer::cmdChatSend(Client &client, const QJsonObject &args)
+{
+    QString text = args.value("text").toString();
+    // Mantém quebras de linha e tabulação; tira os outros caracteres de controle.
+    static const QRegularExpression control(QStringLiteral("[\\x00-\\x08\\x0b-\\x1f\\x7f]"));
+    text.remove(control);
+    text = text.trimmed();
+    if (text.size() > ChatTextMax)
+        fail(rc::PayloadTooLarge, QStringLiteral("a mensagem passa de %1 caracteres").arg(ChatTextMax));
+    const QString image = args.value("image").toString();
+    QJsonValue imageInfo(QJsonValue::Null);
+    if (!image.isEmpty()) {
+        if (image.size() > MaxChatImageBytes)
+            fail(rc::PayloadTooLarge, QStringLiteral("imagem grande demais"));
+        if (!isDataImage(image, {QStringLiteral("png"), QStringLiteral("jpeg"), QStringLiteral("webp"), QStringLiteral("gif")}))
+            fail(rc::InvalidArgs, QStringLiteral("imagem inválida"));
+        const int width = clampInt(args.value("imageWidth"), 1, 16384, 0);
+        const int height = clampInt(args.value("imageHeight"), 1, 16384, 0);
+        const QString type = image.mid(11, image.indexOf(QLatin1Char(';')) - 11);
+        imageInfo = QJsonObject{{"type", type}, {"width", width}, {"height", height}};
+    }
+    if (text.isEmpty() && image.isEmpty())
+        fail(rc::InvalidArgs, QStringLiteral("mensagem vazia"));
+    if (!takeChatToken(client))
+        fail(rc::PermissionDenied, QStringLiteral("Calma! Espere um pouco antes de mandar outra mensagem."));
+
+    const QJsonObject message{{"id", m_nextChatId++}, {"clid", client.clid}, {"nickname", client.nickname},
+                              {"name", shownName(client)}, {"color", nameColor(client)},
+                              {"time", double(nowMs())}, {"text", text}, {"image", imageInfo}};
+    m_chat.push_back({message, image});
+    m_chatImageBytes += image.size();
+    // Imagens expiram antes das mensagens: o texto é leve, a imagem não.
+    for (auto &old : m_chat) {
+        if (m_chatImageBytes <= ChatImageStoreBytes)
+            break;
+        m_chatImageBytes -= old.image.size();
+        old.image.clear();
+    }
+    while (int(m_chat.size()) > ChatHistoryMax) {
+        m_chatImageBytes -= m_chat.front().image.size();
+        m_chat.pop_front();
+    }
+    broadcast(QStringLiteral("notifychatmessage"), {{"message", message}});
+    return {{"message", message}};
+}
+
+QJsonObject VirtualServer::cmdChatHistory(Client &, const QJsonObject &)
+{
+    QJsonArray messages;
+    for (const auto &m : m_chat)
+        messages.append(m.message);
+    return {{"messages", messages}};
+}
+
+QJsonObject VirtualServer::cmdChatImage(Client &, const QJsonObject &args)
+{
+    const int id = args.value("id").toInt();
+    for (const auto &m : m_chat)
+        if (m.message.value("id").toInt() == id && !m.image.isEmpty())
+            return {{"id", id}, {"image", m.image}};
+    fail(rc::InvalidArgs, QStringLiteral("imagem expirada"));
+}
+
+/// Balde de fichas: ChatBurst seguidas, depois ChatRatePerSec por segundo.
+bool VirtualServer::takeChatToken(Client &c)
+{
+    const qint64 now = nowMs();
+    c.chatTokens = c.chatTokens < 0 ? ChatBurst : std::min<double>(ChatBurst, c.chatTokens + double(now - c.chatAt) * ChatRatePerSec / 1000.0);
+    c.chatAt = now;
+    if (c.chatTokens < 1)
+        return false;
+    c.chatTokens -= 1;
+    return true;
+}
+
 // --------------------------------------------------------------- auxiliares
 
 void VirtualServer::applyConfig(Stream &s, const QJsonObject &args)
@@ -948,6 +1032,12 @@ QString VirtualServer::shownName(const Client &c) const
 {
     const ProfileStore::Profile *profile = c.profile.isEmpty() ? nullptr : m_profiles.find(c.nickname);
     return profile && !profile->displayName.isEmpty() ? profile->displayName : c.nickname;
+}
+
+QString VirtualServer::nameColor(const Client &c) const
+{
+    const ProfileStore::Profile *profile = c.profile.isEmpty() ? nullptr : m_profiles.find(c.nickname);
+    return profile ? profile->color : QString();
 }
 
 QJsonObject VirtualServer::publicClient(const Client &c) const

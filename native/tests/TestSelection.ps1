@@ -51,6 +51,7 @@ $script:PanelInputs = @{
     'profile'        = @((& $qml @('SettingsDialog', 'Avatar', 'ProfileBanner', 'PasswordField')))
     'avatar-crop'    = @((& $qml @('SettingsDialog', 'AvatarCropDialog', 'AppSlider', 'Avatar')))
     'profile-card'   = @((& $qml @('ProfileCard', 'ChannelTree', 'Avatar', 'ProfileBanner')))
+    'chat'           = @((& $qml @('ChatPanel', 'ProfileCard', 'Avatar', 'ProfileBanner')), '^native/client/core/ChatModel\.')
     'changelog'      = @((& $qml @('SettingsDialog')), '^native/CHANGELOG\.md$')
     'licenses'       = @((& $qml @('SettingsDialog')), '^THIRD_PARTY_LICENSES\.md$')
     'startup'        = @()

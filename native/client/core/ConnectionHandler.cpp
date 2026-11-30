@@ -1,10 +1,14 @@
 #include "ConnectionHandler.h"
 
 #include <QBuffer>
+#include <QClipboard>
 #include <QFile>
+#include <QGuiApplication>
 #include <QFileInfo>
 #include <QImage>
 #include <QImageReader>
+#include <QMimeData>
+#include <QPainter>
 #include <QUrl>
 
 #include <algorithm>
@@ -207,6 +211,10 @@ void ConnectionHandler::applyView(const QJsonObject &d)
         m_loggedIn = true;
         if (!wasLoggedIn) emit connectionChanged();
         emit changed();
+        if (hasTextChat())
+            loadChatHistory();
+        else
+            m_chat.clear();
 }
 
 void ConnectionHandler::disconnectFromServer() { m_connection.close(); }
@@ -330,6 +338,149 @@ void ConnectionHandler::fetchProfileMedia(int clid, const QString &tag)
     });
 }
 
+// ------------------------------------------------------------ chat de texto
+
+void ConnectionHandler::loadChatHistory()
+{
+    m_connection.sendCommand(QStringLiteral("chathistory"), {}, [this](const CommandResult &r) {
+        if (!r.ok())
+            return;
+        QList<QJsonObject> messages;
+        for (const QJsonValue &v : r.data.value("messages").toArray())
+            messages.append(v.toObject());
+        m_chat.reset(messages);
+    });
+}
+
+void ConnectionHandler::sendChat(const QString &text)
+{
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty())
+        return;
+    if (trimmed.size() > ChatTextMax) {
+        emit chatSendResult(false, tr("A mensagem passa de %1 caracteres.").arg(ChatTextMax));
+        return;
+    }
+    sendChatPayload({{"text", trimmed}});
+}
+
+void ConnectionHandler::sendChatPayload(QJsonObject args)
+{
+    m_connection.sendCommand(QStringLiteral("chatsend"), args, [this](const CommandResult &r) {
+        emit chatSendResult(r.ok(), r.ok() ? QString() : (r.error.isEmpty() ? r.returnCode : r.error));
+    });
+}
+
+bool ConnectionHandler::sendChatImage(const QUrl &file, const QString &text)
+{
+    const QString path = file.toLocalFile();
+    QFile in(path);
+    if (!in.open(QIODevice::ReadOnly))
+        return false;
+    const QByteArray bytes = in.readAll();
+    const QImage first = QImage::fromData(bytes);
+    if (first.isNull())
+        return false;
+    // GIF vai intacto para não perder a animação; o limite é o do servidor.
+    if (bytes.startsWith("GIF8")) {
+        const QString url = QStringLiteral("data:image/gif;base64,") + QString::fromLatin1(bytes.toBase64());
+        if (url.size() > MaxChatImageBytes) {
+            emit chatSendResult(false, tr("GIF grande demais: o limite é %1 KB.").arg(MaxChatImageBytes * 3 / 4 / 1024));
+            return true;
+        }
+        sendChatPayload({{"text", text.trimmed()}, {"image", url}, {"imageWidth", first.width()}, {"imageHeight", first.height()}});
+        return true;
+    }
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    const QImage image = reader.read();
+    return sendChatQImage(image.isNull() ? first : image, text);
+}
+
+bool ConnectionHandler::sendChatClipboardImage(const QString &text)
+{
+    const QClipboard *clipboard = QGuiApplication::clipboard();
+    if (!clipboard)
+        return false;
+    // Arquivo copiado no Explorer: manda o arquivo (mantém o GIF animado).
+    const QMimeData *mime = clipboard->mimeData();
+    if (mime && mime->hasUrls() && !mime->urls().isEmpty() && mime->urls().first().isLocalFile())
+        return sendChatImage(mime->urls().first(), text);
+    const QImage image = clipboard->image();
+    if (image.isNull())
+        return false;
+    return sendChatQImage(image, text);
+}
+
+bool ConnectionHandler::sendChatQImage(const QImage &source, const QString &text)
+{
+    if (source.isNull())
+        return false;
+    QImage image = source;
+    if (std::max(image.width(), image.height()) > 1600)
+        image = image.scaled(1600, 1600, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    // PNG para imagens pequenas com transparência; senão JPEG, baixando a qualidade
+    // e depois o tamanho até caber no limite do servidor.
+    QString url;
+    if (image.hasAlphaChannel()) {
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        image.save(&buffer, "PNG");
+        url = QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64());
+    }
+    if (url.isEmpty() || url.size() > MaxChatImageBytes) {
+        QImage flat(image.size(), QImage::Format_RGB888);
+        flat.fill(Qt::white);
+        {
+            QPainter painter(&flat);
+            painter.drawImage(0, 0, image);
+        }
+        url.clear();
+        for (int attempt = 0; attempt < 12; ++attempt) {
+            QByteArray jpeg;
+            QBuffer buffer(&jpeg);
+            buffer.open(QIODevice::WriteOnly);
+            flat.save(&buffer, "JPEG", std::max(40, 88 - attempt * 8));
+            url = QStringLiteral("data:image/jpeg;base64,") + QString::fromLatin1(jpeg.toBase64());
+            if (url.size() <= MaxChatImageBytes)
+                break;
+            if (attempt >= 5)
+                flat = flat.scaled(flat.width() * 3 / 4, flat.height() * 3 / 4, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        }
+        image = flat;
+    }
+    if (url.size() > MaxChatImageBytes) {
+        emit chatSendResult(false, tr("Imagem grande demais."));
+        return true;
+    }
+    sendChatPayload({{"text", text.trimmed()}, {"image", url}, {"imageWidth", image.width()}, {"imageHeight", image.height()}});
+    return true;
+}
+
+void ConnectionHandler::loadChatImage(int id)
+{
+    if (!m_chat.markImageLoading(id))
+        return;
+    m_connection.sendCommand(QStringLiteral("chatimage"), {{"id", id}}, [this, id](const CommandResult &r) {
+        const QString image = r.data.value("image").toString();
+        if (r.ok() && image.startsWith(QLatin1String("data:image/")))
+            m_chat.setImage(id, image);
+        else
+            m_chat.setImageExpired(id);
+    });
+}
+
+QVariantMap ConnectionHandler::clientCard(int clid) const
+{
+    const ClientInfo *c = client(clid);
+    if (!c)
+        return {};
+    return {{"clid", c->clid}, {"nickname", c->nickname}, {"name", c->shownName()}, {"uid", c->uid}, {"identity", c->identity},
+            {"me", c->clid == m_ownClid}, {"pingMs", c->pingMs}, {"avatar", c->avatar}, {"description", c->description},
+            {"color", c->color}, {"mediaTag", c->mediaTag}};
+}
+
 QVariantMap ConnectionHandler::ownProfile() const
 {
     const ClientInfo *c = client(m_ownClid);
@@ -413,6 +564,12 @@ void ConnectionHandler::onNotification(const QString &cmd, const QJsonObject &ar
         }
         return;
     }
+    if (cmd == QLatin1String("notifychatmessage")) {
+        const QJsonObject m = args.value("message").toObject();
+        if (m_chat.append(m) && m.value("clid").toInt() != m_ownClid)
+            emit chatMessageReceived(m.value("clid").toInt(), m.value("name").toString(), m.value("text").toString());
+        return;
+    }
     if (cmd == QLatin1String("notifycliententerview") || cmd == QLatin1String("notifyclientupdated")) {
         const ClientInfo c = clientFromJson(args.value("client").toObject());
         m_clients.insert(c.clid, c);
@@ -464,6 +621,7 @@ void ConnectionHandler::reset()
     m_channels.clear();
     m_clients.clear();
     m_streams.clear();
+    m_chat.clear();
     emit connectionChanged();
     emit changed();
 }

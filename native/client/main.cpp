@@ -190,6 +190,7 @@ int main(int argc, char *argv[])
 
     QQmlApplicationEngine engine;
     qmlRegisterType<WindowThumbnail>("OpenSpeak.Native", 1, 0, "WindowThumbnail");
+    qmlRegisterUncreatableType<ChatModel>("OpenSpeak.Native", 1, 0, "ChatModel", QStringLiteral("vem de Server.chat"));
     engine.rootContext()->setContextProperty(QStringLiteral("Settings"), &settings);
     engine.rootContext()->setContextProperty(QStringLiteral("Updater"), &updater);
     engine.rootContext()->setContextProperty(QStringLiteral("Server"), &handler);
@@ -236,6 +237,12 @@ int main(int argc, char *argv[])
                 auto *address = findVisualItem(window->contentItem(), QStringLiteral("changeServerButton"));
                 valid = valid && connectButton && connectButton->isVisible() && address && address->isVisible()
                     && advanced && advanced->isVisible() == (panel == "login-advanced");
+            } else if (panel == "chat") {
+                auto *input = findVisualItem(window->contentItem(), QStringLiteral("chatInput"));
+                auto *list = findVisualItem(window->contentItem(), QStringLiteral("chatList"));
+                auto *attach = findVisualItem(window->contentItem(), QStringLiteral("chatAttach"));
+                valid = valid && input && input->isVisible() && input->width() >= 200 && list && list->height() >= 250
+                    && attach && attach->isVisible();
             } else if (panel == "profile-card") {
                 auto *name = findVisualItem(window->contentItem(), QStringLiteral("profileCardName"));
                 valid = valid && name && name->isVisible() && name->width() > 100;

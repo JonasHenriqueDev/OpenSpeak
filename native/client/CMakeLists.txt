@@ -5,6 +5,7 @@ find_package(Qt6 REQUIRED COMPONENTS MultimediaPrivate)
 add_library(openspeak_engine STATIC
     core/ServerConnection.cpp core/ServerConnection.h
     core/ConnectionHandler.cpp core/ConnectionHandler.h
+    core/ChatModel.cpp core/ChatModel.h
     core/ClientLog.cpp core/ClientLog.h
     core/Settings.cpp core/Settings.h
     core/AutoUpdater.cpp core/AutoUpdater.h core/UpdatePolicy.cpp core/UpdatePolicy.h
@@ -71,6 +72,7 @@ qt_add_qml_module(OpenSpeak
         qml/LoginView.qml
         qml/MainView.qml
         qml/ChannelTree.qml
+        qml/ChatPanel.qml
         qml/StreamArea.qml
         qml/StreamTile.qml
         qml/DrawingLayer.qml

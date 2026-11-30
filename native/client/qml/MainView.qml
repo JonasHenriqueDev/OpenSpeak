@@ -23,6 +23,39 @@ Rectangle {
         panelKind = ""
         panelStream = ""
     }
+    // Chat de texto: aberto ou não, e mensagens que chegaram com ele fechado.
+    property bool chatOpen: false
+    property int chatUnread: 0
+    readonly property bool chatAvailable: Server.hasTextChat || (UiSmoke && DebugOpen === "chat")
+    function toggleChat() {
+        chatOpen = !chatOpen
+        if (chatOpen) {
+            chatUnread = 0
+            Qt.callLater(chatPanel.focusInput)
+        }
+    }
+    Connections {
+        target: Server
+        function onChatMessageReceived(clid, name, text) {
+            if (!root.chatOpen || !Qt.application.active)
+                root.chatUnread += 1
+        }
+        function onConnectionChanged() {
+            if (!Server.connected || !Server.hasTextChat) {
+                root.chatUnread = 0
+                if (!Server.hasTextChat)
+                    root.chatOpen = false
+            }
+        }
+    }
+    Connections {
+        target: Qt.application
+        function onActiveChanged() {
+            if (Qt.application.active && root.chatOpen)
+                root.chatUnread = 0
+        }
+    }
+
     function openSetup(editId, sourceOnly) {
         setupDialog.editId = editId || ""
         setupDialog.sourceOnly = !!sourceOnly
@@ -89,6 +122,62 @@ Rectangle {
                     HoverHandler { id: serverHover }
                 }
                 Label { visible: Server.reconnecting; text: "Reconectando…"; color: Theme.textDim }
+                // Chat de texto (TEXT_CHAT): some na hora se o servidor desligar o chat.
+                ToolButton {
+                    id: chatButton
+                    objectName: "toggleChat"
+                    visible: Server.hasTextChat
+                    implicitWidth: 30
+                    implicitHeight: 28
+                    padding: 0
+                    contentItem: Item {}
+                    background: Rectangle {
+                        radius: 6
+                        color: root.chatOpen ? Theme.accentSoft
+                             : chatButton.hovered ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.08)
+                             : "transparent"
+                    }
+                    Icon {
+                        anchors.centerIn: parent
+                        name: "chat"
+                        size: 18
+                        color: root.chatOpen ? Theme.accent : Theme.text
+                    }
+                    Rectangle {
+                        objectName: "chatUnread"
+                        visible: root.chatUnread > 0
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.rightMargin: -3
+                        anchors.topMargin: -2
+                        height: 16
+                        width: Math.max(16, unreadLabel.implicitWidth + 8)
+                        radius: 8
+                        color: Theme.danger
+                        border.color: Theme.contrast
+                        border.width: 2
+                        Label {
+                            id: unreadLabel
+                            anchors.centerIn: parent
+                            text: root.chatUnread > 99 ? "99+" : root.chatUnread
+                            color: "white"
+                            font.pixelSize: 9
+                            font.weight: Font.Bold
+                        }
+                    }
+                    readonly property string tip: root.chatOpen ? "Fechar chat (Ctrl+J)" : "Abrir chat (Ctrl+J)"
+                    Accessible.name: tip
+                    ToolTip.visible: hovered
+                    ToolTip.text: tip
+                    hoverEnabled: true
+                    onClicked: root.toggleChat()
+                }
+                Shortcut {
+                    sequence: "Ctrl+J"
+                    context: Qt.WindowShortcut
+                    enabled: Server.hasTextChat
+                    onActivated: root.toggleChat()
+                }
                 Label {
                     text: Server.serverPingMs >= 0 ? "Ping: " + Math.round(Server.serverPingMs) + " ms" : "Ping: —"
                     color: Theme.textDim
@@ -146,6 +235,22 @@ Rectangle {
                 onChangeSourceRequested: function(id) { root.openSetup(id, true) }
                 onViewersRequested: function(id) { root.openPanel("viewers", id) }
                 onStatsRequested: function(id) { root.openPanel("stats", id) }
+            }
+
+            Item {
+                Layout.preferredWidth: root.chatOpen && root.chatAvailable ? 380 : 0
+                Layout.fillHeight: true
+                visible: Layout.preferredWidth > 0
+                clip: true
+                Behavior on Layout.preferredWidth { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                Rectangle { width: 1; height: parent.height; color: Theme.border; z: 1 }
+                ChatPanel {
+                    id: chatPanel
+                    x: 1
+                    width: 379
+                    height: parent.height
+                    onCloseRequested: root.chatOpen = false
+                }
             }
 
             Rectangle {
@@ -223,6 +328,7 @@ Rectangle {
     property bool debugOpened: false
     Component.onCompleted: {
         if (UiSmoke && DebugOpen === "source") Qt.callLater(() => openSetup("ui-smoke", true))
+        if (UiSmoke && DebugOpen === "chat") chatOpen = true
         if (DebugOpen.indexOf("setup") === 0) Qt.callLater(() => {
             openSetup("", false)
         })

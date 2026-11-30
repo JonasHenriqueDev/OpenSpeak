@@ -141,7 +141,7 @@ if(OPENSPEAK_BUILD_TESTS)
         add_test(NAME tst_windowthumbnail COMMAND tst_windowthumbnail)
         # Janela real na tela: não pode disputar o foco com os testes em paralelo.
         set_tests_properties(tst_windowthumbnail PROPERTIES TIMEOUT 15 RUN_SERIAL TRUE)
-        foreach(panel setup source view-menu updates preferences profile avatar-crop profile-card changelog update-notes licenses startup login login-advanced)
+        foreach(panel setup source view-menu chat updates preferences profile avatar-crop profile-card changelog update-notes licenses startup login login-advanced)
             add_test(NAME ui_${panel} COMMAND OpenSpeak --ui-smoke-test --profile ui-smoke-${panel} --open ${panel})
             set_tests_properties(ui_${panel} PROPERTIES TIMEOUT 15 ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1")
         endforeach()

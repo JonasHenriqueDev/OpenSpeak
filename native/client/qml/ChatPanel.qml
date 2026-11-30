@@ -1,0 +1,527 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs
+import QtQuick.Layouts
+
+// Chat de texto do servidor (TEXT_CHAT), no estilo do Discord: mensagens agrupadas
+// por autor, foto e nome colorido no começo de cada bloco, imagens e GIFs inline.
+Rectangle {
+    id: root
+    color: Theme.panel
+    signal closeRequested()
+
+    property bool stickToEnd: true
+    property string error: ""
+
+    function focusInput() { input.forceActiveFocus() }
+
+    function pad(n) { return n < 10 ? "0" + n : "" + n }
+    function clock(t) { const d = new Date(t); return pad(d.getHours()) + ":" + pad(d.getMinutes()) }
+    function sameDay(a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate() }
+    function stamp(t) {
+        const d = new Date(t), today = new Date(), yesterday = new Date()
+        yesterday.setDate(today.getDate() - 1)
+        if (sameDay(d, today)) return "Hoje às " + clock(t)
+        if (sameDay(d, yesterday)) return "Ontem às " + clock(t)
+        return pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + "/" + d.getFullYear() + " " + clock(t)
+    }
+    function dayLabel(t) {
+        const months = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto",
+                        "setembro", "outubro", "novembro", "dezembro"]
+        const d = new Date(t)
+        return d.getDate() + " de " + months[d.getMonth()] + " de " + d.getFullYear()
+    }
+    // Texto puro → HTML seguro: escapa tudo e só então transforma endereços em links.
+    function richText(text) {
+        const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+        const linked = escaped.replace(/\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]/g, function(url) {
+            return '<a href="' + url + '" style="color:' + Theme.accent + '; text-decoration:none">' + url + "</a>"
+        })
+        return linked.replace(/\n/g, "<br>")
+    }
+    function send() {
+        const text = input.text.trim()
+        if (!text)
+            return
+        root.error = ""
+        Server.sendChat(text)
+        input.clear()
+        root.stickToEnd = true
+    }
+    function sendFiles(urls) {
+        root.error = ""
+        const text = input.text.trim()
+        for (let i = 0; i < urls.length; ++i) {
+            if (!Server.sendChatImage(urls[i], i === 0 ? text : "")) {
+                root.error = "Não deu para abrir esse arquivo como imagem."
+                return
+            }
+        }
+        input.clear()
+        root.stickToEnd = true
+    }
+
+    Connections {
+        target: Server
+        function onChatSendResult(ok, error) {
+            if (!ok)
+                root.error = error
+        }
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // -------------------------------------------------------- cabeçalho
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 48
+            color: Theme.panel
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 14
+                anchors.rightMargin: 8
+                spacing: 8
+                Icon { name: "channel"; color: Theme.textDim; size: 20 }
+                Label {
+                    Layout.fillWidth: true
+                    text: "chat"
+                    color: Theme.text
+                    font.pixelSize: 15
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+                ToolButton {
+                    objectName: "chatClose"
+                    padding: 3
+                    contentItem: Item { implicitWidth: 18; implicitHeight: 18 }
+                    Icon { anchors.centerIn: parent; name: "close"; color: Theme.textDim }
+                    Accessible.name: "Fechar chat"
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Fechar chat"
+                    hoverEnabled: true
+                    onClicked: root.closeRequested()
+                }
+            }
+        }
+
+        // -------------------------------------------------------- mensagens
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
+            ListView {
+                id: list
+                objectName: "chatList"
+                anchors.fill: parent
+                clip: true
+                model: Server.chat
+                boundsBehavior: Flickable.StopAtBounds
+                bottomMargin: 12
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                readonly property bool atEnd: contentHeight <= height || contentY + height >= contentHeight + originY - 48
+                onMovementEnded: root.stickToEnd = atEnd
+                onCountChanged: if (root.stickToEnd) Qt.callLater(list.positionViewAtEnd)
+                onHeightChanged: if (root.stickToEnd) Qt.callLater(list.positionViewAtEnd)
+                Component.onCompleted: Qt.callLater(list.positionViewAtEnd)
+
+                header: Item {
+                    width: list.width
+                    height: welcome.implicitHeight + 32
+                    ColumnLayout {
+                        id: welcome
+                        x: 16
+                        y: 20
+                        width: parent.width - 32
+                        spacing: 6
+                        Rectangle {
+                            width: 56; height: 56; radius: 28
+                            color: Theme.panel3
+                            Icon { anchors.centerIn: parent; name: "channel"; size: 30; color: Theme.text }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: "Bem-vindo(a) ao #chat!"
+                            color: Theme.text
+                            font.pixelSize: 20
+                            font.weight: Font.Bold
+                            wrapMode: Text.Wrap
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: "Aqui todo mundo do servidor conversa. Dá para mandar texto, imagens e GIFs (arraste, cole com Ctrl+V ou use o +). As mensagens somem quando o servidor reinicia."
+                            color: Theme.textDim
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+
+                delegate: Item {
+                    id: row
+                    required property int index
+                    required property int messageId
+                    required property int clid
+                    required property string nickname
+                    required property string name
+                    required property string nameColor
+                    required property double time
+                    required property string text
+                    required property string imageType
+                    required property int imageWidth
+                    required property int imageHeight
+                    required property string imageSource
+                    required property string imageState
+                    required property bool header
+                    required property bool newDay
+
+                    // Quem ainda está na sala aparece com a foto e a cor atuais.
+                    readonly property var person: { Server.ownChannel; return Server.clientCard(row.clid) }
+                    readonly property string shownName: person.name || row.name
+                    readonly property string shownColor: person.clid ? (person.color || "") : row.nameColor
+
+                    width: list.width
+                    height: body.implicitHeight + (row.header ? 14 : 2)
+
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.topMargin: row.header ? 12 : 0
+                        color: rowHover.hovered ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.04) : "transparent"
+                    }
+                    HoverHandler { id: rowHover }
+
+                    ColumnLayout {
+                        id: body
+                        x: 0
+                        y: row.header ? 12 : 1
+                        width: parent.width
+                        spacing: 0
+
+                        // Divisor com a data, como no Discord.
+                        RowLayout {
+                            visible: row.newDay
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+                            Layout.bottomMargin: 10
+                            spacing: 8
+                            Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+                            Label { text: root.dayLabel(row.time); color: Theme.textFaint; font.pixelSize: 11; font.weight: Font.DemiBold }
+                            Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+                            spacing: 12
+
+                            // Coluna da foto: no começo do bloco, a foto; nas seguintes, a hora ao passar o mouse.
+                            Item {
+                                Layout.preferredWidth: 40
+                                Layout.preferredHeight: row.header ? 40 : timeHint.implicitHeight
+                                Layout.alignment: Qt.AlignTop
+                                Avatar {
+                                    visible: row.header
+                                    size: 40
+                                    source: row.person.avatar || ""
+                                    name: row.shownName
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        enabled: !!row.person.clid
+                                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        onClicked: profileCard.openFor(row.person, parent)
+                                    }
+                                }
+                                Label {
+                                    id: timeHint
+                                    visible: !row.header && rowHover.hovered
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.topMargin: 3
+                                    text: root.clock(row.time)
+                                    color: Theme.textFaint
+                                    font.pixelSize: 10
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                RowLayout {
+                                    visible: row.header
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    Label {
+                                        objectName: "chatAuthor"
+                                        text: row.shownName
+                                        color: row.shownColor || Theme.text
+                                        font.pixelSize: 15
+                                        font.weight: Font.DemiBold
+                                        elide: Text.ElideRight
+                                        Layout.maximumWidth: implicitWidth
+                                        Layout.fillWidth: true
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            enabled: !!row.person.clid
+                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            onClicked: profileCard.openFor(row.person, parent)
+                                        }
+                                    }
+                                    Label {
+                                        text: root.stamp(row.time)
+                                        color: Theme.textFaint
+                                        font.pixelSize: 11
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                }
+                                TextEdit {
+                                    objectName: "chatText"
+                                    visible: row.text.length > 0
+                                    Layout.fillWidth: true
+                                    readOnly: true
+                                    selectByMouse: true
+                                    wrapMode: TextEdit.Wrap
+                                    textFormat: TextEdit.RichText
+                                    text: root.richText(row.text)
+                                    color: Theme.text
+                                    selectedTextColor: Theme.onAccent
+                                    selectionColor: Theme.accent
+                                    font.pixelSize: 14
+                                    onLinkActivated: function(link) {
+                                        if (/^https?:\/\//.test(link))
+                                            Qt.openUrlExternally(link)
+                                    }
+                                    HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor }
+                                }
+                                // Imagem/GIF: o tamanho vem na mensagem, então o espaço é reservado antes de baixar.
+                                Item {
+                                    id: picture
+                                    visible: row.imageType.length > 0
+                                    Layout.topMargin: 4
+                                    readonly property real maxW: Math.min(340, list.width - 100)
+                                    readonly property real maxH: 300
+                                    readonly property real srcW: row.imageWidth > 0 ? row.imageWidth : 320
+                                    readonly property real srcH: row.imageHeight > 0 ? row.imageHeight : 200
+                                    readonly property real scale: Math.min(1, maxW / srcW, maxH / srcH)
+                                    Layout.preferredWidth: Math.max(48, Math.round(srcW * scale))
+                                    Layout.preferredHeight: Math.max(32, Math.round(srcH * scale))
+                                    Component.onCompleted: if (row.imageType) Server.loadChatImage(row.messageId)
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: 8
+                                        color: Theme.panel3
+                                        visible: row.imageState !== "ready"
+                                        Label {
+                                            anchors.centerIn: parent
+                                            width: parent.width - 12
+                                            horizontalAlignment: Text.AlignHCenter
+                                            wrapMode: Text.Wrap
+                                            text: row.imageState === "expired" ? "Imagem expirada" : "Carregando…"
+                                            color: Theme.textFaint
+                                            font.pixelSize: 12
+                                        }
+                                    }
+                                    Loader {
+                                        anchors.fill: parent
+                                        active: row.imageState === "ready"
+                                        sourceComponent: row.imageType === "gif" ? gifComp : stillComp
+                                    }
+                                    Component {
+                                        id: stillComp
+                                        Image {
+                                            source: row.imageSource
+                                            fillMode: Image.PreserveAspectFit
+                                            asynchronous: true
+                                            sourceSize.width: picture.width * 2
+                                        }
+                                    }
+                                    Component {
+                                        id: gifComp
+                                        AnimatedImage {
+                                            source: row.imageSource
+                                            fillMode: Image.PreserveAspectFit
+                                            asynchronous: true // com cache: o data: URL não volta ao início, e sem ele o GIF toca uma vez só
+                                        }
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        enabled: row.imageState === "ready"
+                                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        onClicked: viewer.show(row.imageSource, row.imageType === "gif")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Voltar para as mensagens novas depois de rolar para cima.
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 10
+                visible: !list.atEnd && list.count > 0
+                text: "Ir para as mensagens recentes"
+                onClicked: { root.stickToEnd = true; list.positionViewAtEnd() }
+            }
+
+            DropArea {
+                id: drop
+                anchors.fill: parent
+                keys: ["text/uri-list"]
+                onDropped: function(event) {
+                    if (event.hasUrls) {
+                        root.sendFiles(event.urls)
+                        event.acceptProposedAction()
+                    }
+                }
+            }
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 8
+                visible: drop.containsDrag
+                radius: 10
+                color: Theme.accentSoft
+                border.color: Theme.accent
+                border.width: 2
+                Label {
+                    anchors.centerIn: parent
+                    text: "Solte para enviar no #chat"
+                    color: Theme.text
+                    font.pixelSize: 16
+                    font.weight: Font.DemiBold
+                }
+            }
+        }
+
+        // -------------------------------------------------------- composição
+        Label {
+            visible: root.error.length > 0
+            Layout.fillWidth: true
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
+            text: root.error
+            color: Theme.danger
+            font.pixelSize: 12
+            wrapMode: Text.Wrap
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.margins: 12
+            Layout.topMargin: 6
+            Layout.preferredHeight: Math.min(160, Math.max(44, input.implicitHeight + 16))
+            radius: 8
+            color: Theme.panel3
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 6
+                anchors.rightMargin: 6
+                spacing: 4
+
+                ToolButton {
+                    objectName: "chatAttach"
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: 6
+                    implicitWidth: 32
+                    implicitHeight: 32
+                    padding: 0
+                    contentItem: Item {}
+                    background: Rectangle {
+                        radius: 16
+                        color: parent.hovered ? Theme.text : Theme.textDim
+                        Icon { anchors.centerIn: parent; name: "plus"; size: 18; color: Theme.panel3 }
+                    }
+                    hoverEnabled: true
+                    Accessible.name: "Enviar imagem ou GIF"
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Enviar imagem ou GIF"
+                    onClicked: picker.open()
+                }
+
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    TextArea {
+                        id: input
+                        objectName: "chatInput"
+                        placeholderText: "Conversar em #chat"
+                        placeholderTextColor: Theme.textFaint
+                        color: Theme.text
+                        wrapMode: TextArea.Wrap
+                        font.pixelSize: 14
+                        background: null
+                        topPadding: 12
+                        bottomPadding: 12
+                        Keys.onPressed: function(event) {
+                            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
+                                root.send()
+                                event.accepted = true
+                            } else if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) {
+                                // Imagem na área de transferência vai direto; texto cola normalmente.
+                                if (Server.sendChatClipboardImage(input.text)) {
+                                    root.error = ""
+                                    input.clear()
+                                    root.stickToEnd = true
+                                    event.accepted = true
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Label {
+                    visible: input.length > 1800
+                    Layout.alignment: Qt.AlignBottom
+                    Layout.bottomMargin: 12
+                    text: 2000 - input.length
+                    color: input.length > 2000 ? Theme.danger : Theme.textFaint
+                    font.pixelSize: 11
+                }
+            }
+        }
+    }
+
+    FileDialog {
+        id: picker
+        title: "Enviar imagem ou GIF"
+        fileMode: FileDialog.OpenFiles
+        nameFilters: ["Imagens e GIFs (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"]
+        onAccepted: root.sendFiles(selectedFiles)
+    }
+
+    ProfileCard { id: profileCard }
+
+    // Imagem em tamanho grande, por cima de tudo; clique ou Esc fecha.
+    Popup {
+        id: viewer
+        property string source: ""
+        property bool animated: false
+        function show(src, gif) { source = src; animated = gif; open() }
+        parent: Overlay.overlay
+        x: 0
+        y: 0
+        width: parent ? parent.width : 0
+        height: parent ? parent.height : 0
+        modal: true
+        padding: 40
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onClosed: source = ""
+        background: Rectangle { color: Qt.rgba(0, 0, 0, 0.82) }
+        contentItem: Item {
+            Loader {
+                anchors.fill: parent
+                active: viewer.source.length > 0
+                sourceComponent: viewer.animated ? bigGif : bigStill
+            }
+            Component { id: bigStill; Image { source: viewer.source; fillMode: Image.PreserveAspectFit; asynchronous: true } }
+            Component { id: bigGif; AnimatedImage { source: viewer.source; fillMode: Image.PreserveAspectFit; asynchronous: true } }
+            MouseArea { anchors.fill: parent; onClicked: viewer.close() }
+        }
+    }
+}

@@ -477,6 +477,59 @@ private slots:
         QCOMPARE(notes(b, "notifystreamdraw").size(), 100 - dropped);
     }
 
+    void chatGoesToEveryoneWithHistoryAndImages()
+    {
+        const int a = login("a"), b = login("b");
+        const QJsonObject sent = server->handle(a, "chatsend", {{"text", "  oi\npessoal\x01 "}}).value("message").toObject();
+        QCOMPARE(sent.value("text").toString(), QStringLiteral("oi\npessoal"));
+        QCOMPARE(sent.value("clid").toInt(), a);
+        QCOMPARE(sent.value("name").toString(), QStringLiteral("a"));
+        QVERIFY(sent.value("image").isNull());
+        for (const int who : {a, b}) {
+            QCOMPARE(notes(who, "notifychatmessage").size(), 1);
+            QCOMPARE(notes(who, "notifychatmessage").first().value("message").toObject(), sent);
+        }
+
+        const QString gif = QStringLiteral("data:image/gif;base64,R0lGODlh");
+        const QJsonObject withImage = server->handle(b, "chatsend", {{"image", gif}, {"imageWidth", 320}, {"imageHeight", 200}})
+                                          .value("message").toObject();
+        const QJsonObject info = withImage.value("image").toObject();
+        QCOMPARE(info.value("type").toString(), QStringLiteral("gif"));
+        QCOMPARE(info.value("width").toInt(), 320);
+        // A notificação e o histórico não repetem a imagem: ela vem por chatimage.
+        QVERIFY(!QJsonDocument(withImage).toJson().contains("R0lGODlh"));
+        QCOMPARE(server->handle(a, "chatimage", {{"id", withImage.value("id")}}).value("image").toString(), gif);
+
+        const int late = login("late");
+        const QJsonArray history = server->handle(late, "chathistory", {}).value("messages").toArray();
+        QCOMPARE(history.size(), 2);
+        QCOMPARE(history.at(0).toObject(), sent);
+        QCOMPARE(history.at(1).toObject(), withImage);
+
+        QCOMPARE(expectError(a, "chatsend", {{"text", "   "}}), rc::InvalidArgs);
+        QCOMPARE(expectError(a, "chatsend", {{"text", QString(ChatTextMax + 1, QLatin1Char('x'))}}), rc::PayloadTooLarge);
+        QCOMPARE(expectError(a, "chatsend", {{"image", "data:image/svg+xml;base64,AAAA"}}), rc::InvalidArgs);
+        QCOMPARE(expectError(a, "chatsend", {{"image", "javascript:alert(1)"}}), rc::InvalidArgs);
+        QCOMPARE(expectError(a, "chatimage", {{"id", 999}}), rc::InvalidArgs);
+    }
+
+    void chatLimitsRateAndHistory()
+    {
+        const int a = login("a");
+        int refused = 0;
+        for (int i = 0; i < ChatBurst + 3; ++i)
+            if (expectError(a, "chatsend", {{"text", QString::number(i)}}) == rc::PermissionDenied)
+                ++refused;
+        QCOMPARE(refused, 3);
+
+        // Muitos autores para não bater no limite: o histórico guarda só as últimas.
+        for (int i = 0; i < ChatHistoryMax + 10; ++i)
+            server->handle(login(QStringLiteral("u%1").arg(i)), "chatsend", {{"text", QStringLiteral("m%1").arg(i)}});
+        const QJsonArray history = server->handle(a, "chathistory", {}).value("messages").toArray();
+        QCOMPARE(history.size(), ChatHistoryMax);
+        QCOMPARE(history.last().toObject().value("text").toString(), QStringLiteral("m%1").arg(ChatHistoryMax + 9));
+    }
+
     void fullFlow()
     {
         const int host = login("host"), viewer = login("viewer");
@@ -593,7 +646,7 @@ private slots:
         // Sem relay, só STREAM_P2P é anunciado.
         const int other = server->connect();
         const QJsonObject view = server->handle(other, "login", {{"nickname", "x"}, {"uid", "uid-x"}});
-        QCOMPARE(view.value("server").toObject().value("capabilityExtensions").toArray(), (QJsonArray{CapStreamP2P, CapProfiles, CapProfileMedia, CapStreamDraw}));
+        QCOMPARE(view.value("server").toObject().value("capabilityExtensions").toArray(), (QJsonArray{CapStreamP2P, CapProfiles, CapProfileMedia, CapStreamDraw, CapTextChat}));
     }
 
     // ------------------------------------------------------------ modo SFU
@@ -604,7 +657,7 @@ private slots:
         server->setRelay(&relay);
         const int host = server->connect();
         const QJsonObject view = server->handle(host, "login", {{"nickname", "host"}, {"uid", "uid-host"}});
-        QCOMPARE(view.value("server").toObject().value("capabilityExtensions").toArray(), (QJsonArray{CapProfiles, CapProfileMedia, CapStreamSFU, CapStreamSimulcast, CapStreamLayerPause, CapStreamDraw}));
+        QCOMPARE(view.value("server").toObject().value("capabilityExtensions").toArray(), (QJsonArray{CapProfiles, CapProfileMedia, CapStreamSFU, CapStreamSimulcast, CapStreamLayerPause, CapStreamDraw, CapTextChat}));
 
         const QString sid = setup(host, {{"mode", int(StreamMode::SFU)}, {"bitrate", 2'000'000}});
         QCOMPARE(relay.calls, QStringList{QStringLiteral("open %1 %2 2000000").arg(sid).arg(host)});

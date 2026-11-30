@@ -432,7 +432,9 @@ Rectangle {
             Layout.fillWidth: true
             Layout.margins: 12
             Layout.topMargin: 6
-            Layout.preferredHeight: Math.min(160, Math.max(44, input.implicitHeight + 16))
+            // O campo já traz 12 px em cima e embaixo: a caixa acompanha a altura dele,
+            // e o + (6 px do topo) fica no eixo da primeira linha.
+            Layout.preferredHeight: Math.min(160, Math.max(44, input.implicitHeight))
             radius: 8
             color: Theme.panel3
 

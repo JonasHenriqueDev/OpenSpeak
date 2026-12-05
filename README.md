@@ -8,6 +8,14 @@
 [**⬇ Baixar para Windows**](https://github.com/JonasHenriqueDev/OpenSpeak/releases/latest/download/OpenSpeak-Setup.exe)
 · [Releases](https://github.com/JonasHenriqueDev/OpenSpeak/releases) · licença AGPL-3.0
 
+## Telas
+
+![Cliente web assistindo a uma transmissão P2P ao vivo](docs/screenshots/openspeak-web.webp)
+*Cliente web assistindo a uma transmissão P2P ao vivo*
+
+![Iniciar transmissão: tela, janela ou câmera, predefinição de qualidade e privacidade](docs/screenshots/openspeak-transmitir.webp)
+*Iniciar transmissão: tela, janela ou câmera, predefinição de qualidade e privacidade*
+
 ## Destaques
 
 - **App nativo para Windows**: captura e encode na GPU (NVENC, AMF, Quick Sync), instalador e atualização

@@ -73,6 +73,16 @@ constexpr int DrawRatePerSec = 30;   // mensagens por segundo por cliente (balde
 /// apaga (`chatdelete` {id}) as próprias; qualquer um fixa (`chatpin` {id, pinned}).
 /// Mudanças vão a todos como `notifychatupdated` {message} e `notifychatdeleted` {id}.
 inline const QString CapTextChat = QStringLiteral("TEXT_CHAT");
+/// Salas do Discord (plugin do Sunbird): `login` com `room` (ex. "discord:<servidor>:<canal>")
+/// põe o cliente numa sala isolada, uma por canal de voz. Ela tem um cid próprio (a partir de
+/// RoomCidBase) que não aparece na lista de canais; quem está nela só vê e é visto por quem
+/// está na mesma sala (clientes, streams, notificações), não usa o chat nem perfis e não muda
+/// de canal. A sala some quando o último sai. Servidores sem a capacidade ignoram `room`:
+/// o cliente confere a capacidade no login e desiste se ela faltar.
+inline const QString CapDiscordRooms = QStringLiteral("DISCORD_ROOMS");
+constexpr int RoomCidBase = 1'000'000;
+constexpr int RoomKeyMax = 80;
+constexpr int RoomsMax = 2000; // salas abertas ao mesmo tempo
 constexpr int ChatTextMax = 2000;
 constexpr int ChatHistoryMax = 200; // fora as fixadas, que nunca saem pelo teto
 constexpr int ChatPinnedMax = 50;

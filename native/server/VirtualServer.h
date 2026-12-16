@@ -220,6 +220,20 @@ private:
     void notify(int clid, const QString &cmd, const QJsonObject &args);
     void broadcast(const QString &cmd, const QJsonObject &args, int exceptClid = 0);
     void broadcastToChannel(int cid, const QString &cmd, const QJsonObject &args, int exceptClid = 0);
+    /// Salas do Discord (DISCORD_ROOMS): o escopo é o cid da sala, ou 0 para a sala normal.
+    static bool isRoomCid(int cid) { return cid >= RoomCidBase; }
+    static int scopeOfCid(int cid) { return isRoomCid(cid) ? cid : 0; }
+    int scopeOfClient(int clid) const;
+    /// Escopo do assunto de uma notificação (cliente, clid, stream ou streamIdentifier);
+    /// NoScope se o assunto não existe mais (ninguém recebe) e 0 se não há assunto.
+    static constexpr int NoScope = -1;
+    int scopeOfArgs(const QJsonObject &args) const;
+    /// Como broadcast, mas só para quem está no escopo `scope`.
+    void broadcastScoped(int scope, const QString &cmd, const QJsonObject &args, int exceptClid = 0);
+    /// Cid da sala `key`, criada na primeira entrada.
+    int roomCid(const QString &key);
+    /// Esquece a sala se ninguém mais está nela.
+    void dropRoomIfEmpty(int cid);
 
     SendFn m_send;
     std::function<void()> m_liveChanged;
@@ -237,6 +251,8 @@ private:
     int m_nextClid = 1;
     int m_nextStreamId = 1;
     int m_defaultChannel = 1;
+    std::map<QString, int> m_rooms; // salas do Discord: chave -> cid
+    int m_nextRoomCid = RoomCidBase;
 };
 
 } // namespace openspeak

@@ -175,6 +175,8 @@ void ConnectionHandler::login()
         args.insert("password", m_pendingPassword);
     if (!m_pendingProfilePassword.isEmpty())
         args.insert("profilePassword", m_pendingProfilePassword);
+    if (!m_room.isEmpty())
+        args.insert("room", m_room);
     m_connection.sendCommand(QStringLiteral("login"), args, [this](const CommandResult &r) {
         if (!r.ok()) {
             m_loginRejected = true;
@@ -182,6 +184,18 @@ void ConnectionHandler::login()
             emit connectFailed(r.error.isEmpty() ? r.returnCode : r.error);
             m_connection.close();
             return;
+        }
+        // Servidor antigo ignora `room` e poria o cliente na sala normal: desiste.
+        if (!m_room.isEmpty()) {
+            bool rooms = false;
+            for (const QJsonValue &v : r.data.value("server").toObject().value("capabilityExtensions").toArray())
+                rooms = rooms || v.toString() == CapDiscordRooms;
+            if (!rooms) {
+                m_loginRejected = true;
+                emit connectFailed(QStringLiteral("error.discord_rooms_not_supported"));
+                m_connection.close();
+                return;
+            }
         }
         applyView(r.data);
     });

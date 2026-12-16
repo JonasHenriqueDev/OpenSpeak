@@ -91,6 +91,92 @@ private slots:
 
     void cleanup() { server.reset(); } // antes dos relays falsos (locais a cada teste)
 
+    // ---- salas do Discord (DISCORD_ROOMS)
+
+    int loginRoom(const QString &nick, const QString &room)
+    {
+        const int clid = server->connect();
+        inbox[clid];
+        server->handle(clid, "login", {{"nickname", nick}, {"uid", "discord:" + nick}, {"room", room}});
+        return clid;
+    }
+
+    void discordRoomsAreIsolated()
+    {
+        const int main = login("Jonas");
+        const int a = loginRoom("Ana", "discord:1:10");
+        const int b = loginRoom("Bia", "discord:1:10");
+        const int other = loginRoom("Caio", "discord:1:11");
+        QVERIFY(server->handle(a, "sync", {}).value("server").toObject().value("capabilityExtensions").toArray().contains(CapDiscordRooms));
+        QVERIFY(!server->handle(a, "sync", {}).value("server").toObject().value("capabilityExtensions").toArray().contains(CapTextChat));
+        QVERIFY(server->handle(main, "sync", {}).value("server").toObject().value("capabilityExtensions").toArray().contains(CapTextChat));
+        QCOMPARE(expectError(a, "profilemedia", {{"clid", main}}), rc::InvalidArgs); // outra sala: não existe
+        server->handle(a, "profilemedia", {{"clid", b}});
+
+        // Cada um só vê a própria sala; a normal não vê ninguém das salas.
+        const auto names = [&](int clid) {
+            QStringList out;
+            for (const QJsonValue &v : server->handle(clid, "sync", {}).value("clients").toArray())
+                out << v.toObject().value("nickname").toString();
+            out.sort();
+            return out;
+        };
+        QCOMPARE(names(main), QStringList{"Jonas"});
+        QCOMPARE(names(a), (QStringList{"Ana", "Bia"}));
+        QCOMPARE(names(other), QStringList{"Caio"});
+        const QJsonArray roomChannels = server->handle(a, "sync", {}).value("channels").toArray();
+        QCOMPARE(roomChannels.size(), 1);
+        QVERIFY(roomChannels[0].toObject().value("cid").toInt() >= RoomCidBase);
+        QCOMPARE(notes(main, "notifycliententerview").size(), 0);
+        QCOMPARE(notes(a, "notifycliententerview").size(), 1); // a Bia
+
+        // O stream da sala só chega a ela; ninguém de fora assiste nem consulta.
+        inbox.clear();
+        const QString id = setup(a, {{"name", "Tela"}});
+        QCOMPARE(notes(b, "notifystreamstarted").size(), 1);
+        QCOMPARE(notes(main, "notifystreamstarted").size(), 0);
+        QCOMPARE(notes(other, "notifystreamstarted").size(), 0);
+        QCOMPARE(expectError(main, "joinstreamrequest", {{"streamIdentifier", id}}), rc::NotInChannel);
+        QCOMPARE(expectError(other, "requeststreaminfo", {{"streamIdentifier", id}}), rc::StreamNotFound);
+        QVERIFY(server->liveSnapshot().value("streams").toArray().isEmpty());
+        server->handle(b, "joinstreamrequest", {{"streamIdentifier", id}});
+        QCOMPARE(notes(a, "notifyjoinstreamrequest").size(), 1);
+
+        // Sem chat, perfis nem troca de canal; entrar na sala pelo cid também não dá.
+        QCOMPARE(expectError(a, "chatsend", {{"text", "oi"}}), rc::AccessDenied);
+        QCOMPARE(expectError(a, "setprofilepassword", {{"password", "segredo123"}}), rc::AccessDenied);
+        QCOMPARE(expectError(a, "clientmove", {{"cid", 1}}), rc::AccessDenied);
+        QCOMPARE(expectError(main, "clientmove", {{"cid", roomChannels[0].toObject().value("cid").toInt()}}), rc::ChannelNotFound);
+
+        // Saídas e fim do stream também ficam na sala.
+        inbox.clear();
+        server->disconnect(a);
+        QCOMPARE(notes(b, "notifystreamstopped").size(), 1);
+        QCOMPARE(notes(b, "notifyclientleftview").size(), 1);
+        QCOMPARE(notes(main, "notifystreamstopped").size(), 0);
+        QCOMPARE(notes(main, "notifyclientleftview").size(), 0);
+        QCOMPARE(notes(other, "notifyclientleftview").size(), 0);
+    }
+
+    void discordRoomKeyIsValidatedAndRoomsAreReused()
+    {
+        const int bad = server->connect();
+        QCOMPARE(expectError(bad, "login", {{"nickname", "X"}, {"uid", "u"}, {"room", "sala com espaço"}}), rc::InvalidArgs);
+        QCOMPARE(expectError(bad, "login", {{"nickname", "X"}, {"uid", "u"}, {"room", QString(RoomKeyMax + 1, 'a')}}), rc::InvalidArgs);
+
+        // Um apelido que é perfil na sala normal não pede senha numa sala do Discord.
+        const int owner = login("Perfil");
+        server->handle(owner, "setprofilepassword", {{"password", "segredo123"}});
+        const int a = loginRoom("Perfil", "discord:2:20");
+        const int cid = server->handle(a, "sync", {}).value("channels").toArray()[0].toObject().value("cid").toInt();
+        server->disconnect(a); // a sala vazia some; voltar cria de novo
+        const int b = loginRoom("Bia", "discord:2:20");
+        const int again = server->handle(b, "sync", {}).value("channels").toArray()[0].toObject().value("cid").toInt();
+        QVERIFY(again != cid);
+        const int c = loginRoom("Caio", "discord:2:20");
+        QCOMPARE(server->handle(c, "sync", {}).value("channels").toArray()[0].toObject().value("cid").toInt(), again);
+    }
+
     // ---- registros dos clientes (CLIENT_LOGS)
 
     void clientLogsNeedTheSink()
@@ -808,7 +894,7 @@ private slots:
         // Sem relay, só STREAM_P2P é anunciado.
         const int other = server->connect();
         const QJsonObject view = server->handle(other, "login", {{"nickname", "x"}, {"uid", "uid-x"}});
-        QCOMPARE(view.value("server").toObject().value("capabilityExtensions").toArray(), (QJsonArray{CapStreamP2P, CapProfiles, CapProfileMedia, CapStreamDraw, CapTextChat}));
+        QCOMPARE(view.value("server").toObject().value("capabilityExtensions").toArray(), (QJsonArray{CapStreamP2P, CapProfiles, CapProfileMedia, CapStreamDraw, CapDiscordRooms, CapTextChat}));
     }
 
     // ------------------------------------------------------------ modo SFU
@@ -819,7 +905,7 @@ private slots:
         server->setRelay(&relay);
         const int host = server->connect();
         const QJsonObject view = server->handle(host, "login", {{"nickname", "host"}, {"uid", "uid-host"}});
-        QCOMPARE(view.value("server").toObject().value("capabilityExtensions").toArray(), (QJsonArray{CapProfiles, CapProfileMedia, CapStreamSFU, CapStreamSimulcast, CapStreamLayerPause, CapStreamDraw, CapTextChat}));
+        QCOMPARE(view.value("server").toObject().value("capabilityExtensions").toArray(), (QJsonArray{CapProfiles, CapProfileMedia, CapStreamSFU, CapStreamSimulcast, CapStreamLayerPause, CapStreamDraw, CapDiscordRooms, CapTextChat}));
 
         const QString sid = setup(host, {{"mode", int(StreamMode::SFU)}, {"bitrate", 2'000'000}});
         QCOMPARE(relay.calls, QStringList{QStringLiteral("open %1 %2 2000000").arg(sid).arg(host)});

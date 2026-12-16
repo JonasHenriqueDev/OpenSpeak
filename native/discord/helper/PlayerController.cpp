@@ -99,14 +99,17 @@ void PlayerController::applyOwner()
     if (!m_view)
         return;
     // Dono entre processos: fica sempre acima do Discord e some quando ele minimiza.
-    SetWindowLongPtrW(HWND(m_view->winId()), GWLP_HWNDPARENT, LONG_PTR(m_owner));
+    // O Qt zera o dono ao mostrar a janela: por isso vale depois do show() e é conferido
+    // de novo em follow(). Sem dono, clicar no Discord cobria o player.
+    const HWND self = HWND(m_view->winId());
+    if (GetWindow(self, GW_OWNER) != HWND(m_owner))
+        SetWindowLongPtrW(self, GWLP_HWNDPARENT, LONG_PTR(m_owner));
 }
 
 void PlayerController::showPlayer()
 {
     ensureView();
     m_visible = true;
-    applyOwner();
     if (m_owner && IsWindow(HWND(m_owner))) {
         place();
     } else if (QScreen *screen = QGuiApplication::primaryScreen()) {
@@ -114,6 +117,7 @@ void PlayerController::showPlayer()
         m_view->setPosition(area.center() - QPoint(m_view->width() / 2, m_view->height() / 2));
     }
     m_view->show();
+    applyOwner();
     m_view->raise();
     m_follow.start();
     qInfo().noquote() << "player aberto" << m_view->geometry() << "dono" << m_owner;
@@ -163,6 +167,7 @@ void PlayerController::follow()
         return;
     if (IsIconic(HWND(m_owner)))
         return; // o Windows já escondeu a janela "possuída"
+    applyOwner();
     if (!sameRect(owner, m_ownerRect)) {
         place(); // o Discord mudou: o player acompanha
         return;

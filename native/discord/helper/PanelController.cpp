@@ -102,8 +102,12 @@ void PanelController::setOwner(quintptr hwnd)
 void PanelController::applyOwner()
 {
     // Dono entre processos: fica sempre acima do Discord e some quando ele minimiza.
-    if (m_view)
-        SetWindowLongPtrW(HWND(m_view->winId()), GWLP_HWNDPARENT, LONG_PTR(m_owner));
+    // O Qt zera o dono ao mostrar a janela: vale depois do show() e é conferido em follow().
+    if (!m_view)
+        return;
+    const HWND self = HWND(m_view->winId());
+    if (GetWindow(self, GW_OWNER) != HWND(m_owner))
+        SetWindowLongPtrW(self, GWLP_HWNDPARENT, LONG_PTR(m_owner));
 }
 
 void PanelController::showPanel()
@@ -124,10 +128,10 @@ void PanelController::reveal()
         return;
     }
     m_shown = true;
-    applyOwner();
     std::fill(std::begin(m_ownerRect), std::end(m_ownerRect), 0);
     place();
     m_view->show();
+    applyOwner();
     m_view->raise();
     m_view->requestActivate();
     m_follow.start();
@@ -172,6 +176,7 @@ void PanelController::follow()
 {
     if (!m_view || !m_shown || IsIconic(HWND(m_owner)))
         return; // minimizado: o Windows já escondeu a janela "possuída"
+    applyOwner();
     int rect[4];
     if (clientRect(HWND(m_owner), rect) && !std::equal(rect, rect + 4, m_ownerRect))
         place(); // o Discord foi movido ou redimensionado

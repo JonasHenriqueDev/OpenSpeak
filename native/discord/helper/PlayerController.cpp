@@ -7,6 +7,7 @@
 #include <QQmlError>
 #include <QQuickView>
 #include <QScreen>
+#include <QSettings>
 #include <QSurfaceFormat>
 
 #include <algorithm>
@@ -48,7 +49,13 @@ PlayerController::PlayerController(DiscordBridge *bridge, QObject *parent) : QOb
 {
     m_follow.setInterval(100);
     connect(&m_follow, &QTimer::timeout, this, &PlayerController::follow);
+    // Onde o PiP ficou da última vez.
+    const QRectF saved = QSettings().value(QStringLiteral("discord/pipRect")).toRectF();
+    if (saved.width() > 0.05 && saved.height() > 0.05 && saved.width() <= 1 && saved.height() <= 1)
+        m_frac = saved;
 }
+
+void PlayerController::saveFrac() { QSettings().setValue(QStringLiteral("discord/pipRect"), m_frac); }
 
 PlayerController::~PlayerController() { delete m_view; }
 
@@ -132,6 +139,12 @@ void PlayerController::place()
         rect[2] = w;
         rect[3] = h;
     } else {
+        if (m_frac.isEmpty()) {
+            // PiP padrão: 36% da largura do Discord, 16:9, no canto de baixo à direita.
+            const double pw = 0.36, ph = pw * w * 9.0 / 16.0 / std::max(1, h);
+            const double mx = 24.0 / std::max(1, w), my = 96.0 / std::max(1, h); // acima da caixa de mensagem
+            m_frac = QRectF(1.0 - pw - mx, std::max(0.0, 1.0 - ph - my), pw, std::min(ph, 1.0));
+        }
         rect[0] = x + int(m_frac.x() * w);
         rect[1] = y + int(m_frac.y() * h);
         rect[2] = std::max(240, int(m_frac.width() * w));
@@ -161,6 +174,7 @@ void PlayerController::follow()
     std::copy(self, self + 4, m_playerRect);
     const double w = std::max(1, owner[2]), h = std::max(1, owner[3]);
     m_frac = QRectF((self[0] - owner[0]) / w, (self[1] - owner[1]) / h, self[2] / w, self[3] / h);
+    saveFrac();
 }
 
 void PlayerController::startMove()

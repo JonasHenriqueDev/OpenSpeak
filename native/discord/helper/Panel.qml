@@ -270,6 +270,7 @@ Item {
                 font.family: dc.font
                 font.pixelSize: 12
                 text: !root.connected ? (root.st.connecting ? "Conectando ao OpenSpeak…" : (root.st.error || "Desconectado do OpenSpeak"))
+                    : root.st.watching ? "Você está assistindo uma transmissão (na janela flutuante). Para parar, use o ✕ dela ou a aba Assistir."
                     : "Todos no servidor do OpenSpeak, no app ou no Discord, podem assistir."
             }
             Item {

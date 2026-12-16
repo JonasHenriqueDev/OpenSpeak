@@ -1,8 +1,9 @@
 #pragma once
-// Player da transmissão assistida: janela sem borda posicionada sobre a janela do
-// Discord, "dona" dela no Windows (fica por cima do Discord, some quando ele é
-// minimizado). A posição é guardada em frações da área do Discord, então
-// acompanha quando ele é movido ou redimensionado. Duplo clique preenche a janela.
+// Player da transmissão assistida, como um PiP: janela sem borda sobre a janela do
+// Discord, "dona" dela no Windows (fica por cima do Discord e some quando ele é
+// minimizado). Abre no canto de baixo à direita do Discord; a posição e o tamanho são
+// guardados em frações da área do Discord (e entre aberturas), então acompanham quando
+// ele é movido ou redimensionado. Duplo clique preenche o Discord e volta.
 
 #include <QObject>
 #include <QRectF>
@@ -44,7 +45,8 @@ private:
     QQuickView *m_view = nullptr;
     quintptr m_owner = 0;
     QTimer m_follow;
-    QRectF m_frac{0.19, 0.16, 0.62, 0.62}; // em frações da área do Discord
+    QRectF m_frac; // em frações da área do Discord; vazio = canto padrão do PiP
+    void saveFrac();
     bool m_fill = false;
     bool m_visible = false;
     // Último retângulo do Discord e do player (pixels físicos), para notar mudanças.

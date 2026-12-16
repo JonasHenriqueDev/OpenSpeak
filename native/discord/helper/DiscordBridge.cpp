@@ -314,6 +314,7 @@ void DiscordBridge::watch(const QString &id)
         return;
     }
     unwatch();
+    qCInfo(lcBridge) << "assistindo" << id << info->name;
     m_watching = id;
     m_share->joinStream(id);
     m_share->setVolume(id, m_volume); // vale também para a sessão que ainda vai nascer

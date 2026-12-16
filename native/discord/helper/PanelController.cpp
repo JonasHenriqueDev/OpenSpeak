@@ -9,6 +9,7 @@
 #include <QQmlError>
 #include <QQuickView>
 #include <QQuickWindow>
+#include <QSurfaceFormat>
 #include <QScreen>
 
 #include <algorithm>
@@ -59,9 +60,13 @@ void PanelController::ensureView()
 {
     if (m_view)
         return;
-    // Fundo escurecido semitransparente e cartão arredondado: a janela precisa de canal alfa.
-    QQuickWindow::setDefaultAlphaBuffer(true);
     m_view = new QQuickView;
+    // Fundo escurecido semitransparente e cartão arredondado: só esta janela tem canal alfa.
+    // (QQuickWindow::setDefaultAlphaBuffer valeria também para o player criado depois, e a
+    // janela dele ficava transparente: só o som da transmissão assistida aparecia.)
+    QSurfaceFormat format = m_view->format();
+    format.setAlphaBufferSize(8);
+    m_view->setFormat(format);
     m_view->setTitle(QStringLiteral("OpenSpeak"));
     m_view->setColor(Qt::transparent);
     // Tool: sem botão na barra de tarefas; a dona (Discord) é definida em applyOwner.

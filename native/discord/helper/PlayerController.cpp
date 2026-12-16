@@ -7,6 +7,7 @@
 #include <QQmlError>
 #include <QQuickView>
 #include <QScreen>
+#include <QSurfaceFormat>
 
 #include <algorithm>
 
@@ -56,6 +57,10 @@ void PlayerController::ensureView()
     if (m_view)
         return;
     m_view = new QQuickView;
+    // Opaca: o vídeo precisa de uma janela sem canal alfa.
+    QSurfaceFormat format = m_view->format();
+    format.setAlphaBufferSize(0);
+    m_view->setFormat(format);
     m_view->setTitle(QStringLiteral("OpenSpeak"));
     m_view->setColor(Qt::black);
     // Tool: sem botão na barra de tarefas; a dona (Discord) é definida em applyOwner.
@@ -104,6 +109,7 @@ void PlayerController::showPlayer()
     m_view->show();
     m_view->raise();
     m_follow.start();
+    qInfo().noquote() << "player aberto" << m_view->geometry() << "dono" << m_owner;
 }
 
 void PlayerController::hidePlayer()

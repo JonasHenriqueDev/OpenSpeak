@@ -13,8 +13,9 @@
 //  - Lê o canal de voz atual e quem está nele pelos eventos do gateway.
 //  - O motor (captura, NVENC, WebRTC) é o openspeak-discord.exe, aberto pela biblioteca
 //    nativa (openspeak_sunbird.dll) e falando com ela por pipes.
-//  - Cada canal de voz é uma sala isolada no servidor do OpenSpeak (DISCORD_ROOMS), e só
-//    quem está no canal assiste sem pedir.
+//  - As transmissões são globais: o motor fica na sala principal do servidor, como o app,
+//    então quem transmite pelo Discord aparece no app e vice-versa. O canal de voz atual só
+//    separa, no painel, as transmissões de quem está nele.
 // O Go Live do Discord continua como está: substituí-lo exigiria um gancho nativo que
 // quebraria a cada versão do Phoenix.
 
@@ -458,21 +459,13 @@ function sections() {
     out.push({ type: "text", text: "Carregando a biblioteca nativa…" });
     return out;
   }
-  const { room, members } = currentRoom();
-  if (!room) {
-    out.push({
-      type: "notice",
-      title: "Fora de um canal de voz",
-      text: "Entre num canal de voz para transmitir ou assistir. Se já estava num quando o plugin carregou, saia e entre de novo.",
-    });
-    return out;
-  }
+  const { members } = currentRoom();
   const status = engine.connected
-    ? `Conectado • ${members.length} ${members.length === 1 ? "pessoa" : "pessoas"} no canal`
+    ? `Conectado ao OpenSpeak • ${members.length} ${members.length === 1 ? "pessoa" : "pessoas"} no seu canal de voz`
     : engine.connecting
       ? "Conectando ao servidor…"
       : "Desconectado";
-  out.push({ type: "text", title: "Canal de voz", text: status });
+  out.push({ type: "text", title: "OpenSpeak", text: status });
   if (engine.error) out.push({ type: "notice", title: "Servidor", text: engine.error, variant: "danger" });
 
   // Minha transmissão

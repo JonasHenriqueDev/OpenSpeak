@@ -1,10 +1,13 @@
 #pragma once
-// Painel do OpenSpeak no Discord: janela sem borda, "possuída" pela janela do Discord
-// (fica por cima dele e some quando ele minimiza), aberta no centro dele pelo botão
-// Transmitir do plugin. Mostra as telas e janelas com prévia, a qualidade, o som, a
-// transmissão própria e as dos outros no canal de voz (Panel.qml).
+// Painel do OpenSpeak no Discord, como um modal do próprio Discord: uma janela sem borda
+// e transparente, "possuída" pela janela do Discord (fica por cima dele e some quando ele
+// minimiza), que cobre exatamente a área dele e acompanha quando ele é movido ou
+// redimensionado. O Panel.qml desenha o fundo escurecido e o cartão no centro: telas e
+// janelas com prévia, qualidade, som, a transmissão própria e as dos outros no canal.
+// Clicar no fundo, Esc ou ✕ fecha e devolve o foco ao Discord.
 
 #include <QObject>
+#include <QTimer>
 
 class QQuickView;
 
@@ -24,10 +27,11 @@ public:
     void setOwner(quintptr hwnd);
     bool isShown() const { return m_shown; }
 
+    /// Abre quando o botão esquerdo do mouse for solto: o Sunbird chama o onPress do botão
+    /// ao apertar, e os botões do Discord agem ao soltar.
     Q_INVOKABLE void showPanel();
-    Q_INVOKABLE void hidePanel();
-    /// Arrastar pela barra de cima.
-    Q_INVOKABLE void startMove();
+    /// `returnFocus`: devolve o primeiro plano ao Discord (só quando o usuário fechou).
+    Q_INVOKABLE void hidePanel(bool returnFocus = true);
 
 signals:
     void shownChanged();
@@ -35,7 +39,9 @@ signals:
 private:
     void ensureView();
     void applyOwner();
-    void center();
+    void reveal();
+    void place();
+    void follow();
 
     DiscordBridge *m_bridge;
     ScreenshareManager *m_share;
@@ -43,6 +49,10 @@ private:
     QQuickView *m_view = nullptr;
     quintptr m_owner = 0;
     bool m_shown = false;
+    QTimer m_waitRelease; // espera o botão do mouse soltar antes de abrir
+    int m_waitedMs = 0;
+    QTimer m_follow;      // acompanha a janela do Discord
+    int m_ownerRect[4] = {};
 };
 
 } // namespace openspeak

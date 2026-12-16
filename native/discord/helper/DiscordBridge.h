@@ -1,11 +1,12 @@
 #pragma once
 // Ponte entre o plugin do Sunbird (pela DLL, em linhas JSON no stdin/stdout) e o
-// motor do OpenSpeak. Uma sala do servidor por canal de voz do Discord
-// (DISCORD_ROOMS); a transmissão é privada e aceita só quem está no canal de voz.
+// motor do OpenSpeak. O motor fica na sala principal do servidor, como o app: as
+// transmissões são públicas e globais (quem transmite pelo Discord aparece no app e vice-
+// versa). O canal de voz só separa, no painel, as de quem está nele.
 //
 // Comandos (stdin), um objeto JSON por linha, campo `cmd`:
 //   hello   {server, userId, nickname}
-//   room    {room: "<servidor>:<canal>" | "", members: [userId]}
+//   room    {room: "<servidor>:<canal>" | "", members: [userId]}  canal de voz atual (só para o painel)
 //   members {members: [userId]}
 //   sources                              -> evento `sources`
 //   golive  {source, quality, audio}     source = chave de `sources`
@@ -111,7 +112,6 @@ private:
     /// A conexão anterior terminou de fechar: segue para a sala pedida.
     void closed();
     void refreshVideo();
-    void resolvePendingJoins();
     static QString translate(const QString &key);
 
     ConnectionHandler *m_handler;
@@ -142,13 +142,6 @@ private:
     double m_volume = 1.0; // guardado entre aberturas (QSettings, grupo do perfil "discord")
     QList<QVideoSink *> m_sinks;
 
-    struct PendingJoin {
-        QString stream;
-        int clid = 0;
-        qint64 deadline = 0;
-    };
-    QList<PendingJoin> m_pendingJoins; // fora do canal (ainda): espera a lista atualizar
-    QTimer m_pendingTimer;
     QTimer m_stateTimer;
     QTimer m_reconnectTimer;
 };

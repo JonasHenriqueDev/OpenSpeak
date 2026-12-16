@@ -326,6 +326,13 @@ __declspec(dllexport) void send(const uint8_t *arg, size_t len, Reply r, void *s
     for (char &c : line)
         if (c == '\n' || c == '\r')
             c = ' '; // uma linha por comando
+    // O painel do motor abre por um clique no Discord: deixa o motor tomar o primeiro plano
+    // (o Windows só deixa quem recebeu o clique, este processo, passar a vez).
+    {
+        std::lock_guard lock(g_mutex);
+        if (g_process)
+            AllowSetForegroundWindow(GetProcessId(g_process));
+    }
     std::lock_guard write(g_write);
     reply(r, slot, writeLine(std::move(line)) ? "ok" : "erro: o motor não está rodando");
 }

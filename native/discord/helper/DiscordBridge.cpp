@@ -22,7 +22,6 @@ Q_LOGGING_CATEGORY(lcBridge, "openspeak.discord")
 namespace openspeak {
 
 namespace {
-constexpr int PendingJoinMs = 10'000; // espera a lista do canal chegar antes de recusar
 
 struct Quality {
     const char *id;
@@ -30,6 +29,7 @@ struct Quality {
 };
 constexpr Quality Qualities[] = {
     {"720p30", 1280, 720, 30, 3'000'000},
+    {"720p60", 1280, 720, 60, 4'500'000},
     {"1080p30", 1920, 1080, 30, 6'000'000},
     {"1080p60", 1920, 1080, 60, 9'000'000},
 };
@@ -77,8 +77,6 @@ DiscordBridge::DiscordBridge(ConnectionHandler *handler, ScreenshareManager *sha
     m_closeTimeout.setSingleShot(true);
     m_closeTimeout.setInterval(2'000); // se o fim da conexão antiga não avisar
     connect(&m_closeTimeout, &QTimer::timeout, this, &DiscordBridge::closed);
-    m_pendingTimer.setInterval(1000);
-    connect(&m_pendingTimer, &QTimer::timeout, this, &DiscordBridge::resolvePendingJoins);
 
     connect(m_handler, &ConnectionHandler::connectionChanged, this, [this] {
         if (m_handler->isConnected()) {
@@ -123,12 +121,8 @@ DiscordBridge::DiscordBridge(ConnectionHandler *handler, ScreenshareManager *sha
     });
     connect(m_share, &ScreenshareManager::errorOccurred, this, [this](const QString &key) { emitError(key); });
     connect(m_share, &ScreenshareManager::joinRequest, this, [this](const QString &id, int clid, const QString &) {
-        // A transmissão é privada: aceita quem está no canal de voz. Quem não está ainda
-        // espera a lista do canal chegar (pode ter acabado de entrar) e depois é recusado.
-        m_pendingJoins.append({id, clid, QDateTime::currentMSecsSinceEpoch() + PendingJoinMs});
-        if (!m_pendingTimer.isActive())
-            m_pendingTimer.start();
-        resolvePendingJoins();
+        // A transmissão é pública (vale para todo o servidor, como no app): aceita qualquer um.
+        m_share->respondJoinRequest(id, clid, true);
     });
 }
 
@@ -158,9 +152,10 @@ void DiscordBridge::handleLine(const QByteArray &line)
             m_connectedRoom = QStringLiteral("\n"); // nenhuma sala tem esse nome
         applyRoom();
     } else if (cmd == QLatin1String("room")) {
+        // Só para separar "no seu canal de voz" das outras: a conexão é sempre a sala principal.
         m_room = msg.value("room").toString();
         applyMembers(msg.value("members").toArray());
-        applyRoom();
+        scheduleState();
     } else if (cmd == QLatin1String("members")) {
         applyMembers(msg.value("members").toArray());
     } else if (cmd == QLatin1String("sources")) {
@@ -211,16 +206,17 @@ void DiscordBridge::applyRoom()
     m_reconnectTimer.stop();
     if (m_server.isEmpty() || m_userId.isEmpty() || m_closing)
         return; // falta o hello, ou a conexão anterior ainda está fechando (closed() volta aqui)
+    // As transmissões são globais: o motor fica na sala principal do servidor, como o app,
+    // vê as transmissões de todos e é visto por todos, em qualquer canal de voz.
+    const QString target = QStringLiteral("main");
     const bool inRoom = m_handler->isConnected() || m_connecting;
-    if (inRoom && m_connectedRoom == m_room)
+    if (inRoom && m_connectedRoom == target)
         return;
     if (inRoom) {
-        // Trocou de canal (ou saiu): encerra o que havia na sala anterior.
+        // Trocou de servidor ou de conta (hello): encerra o que havia na conexão anterior.
         qCInfo(lcBridge) << "saindo da sala" << m_connectedRoom;
         unwatch();
         m_share->stopAllStreams();
-        m_pendingJoins.clear();
-        m_pendingTimer.stop();
         m_closing = true;
         m_closeTimeout.start();
         m_connecting = false;
@@ -229,15 +225,11 @@ void DiscordBridge::applyRoom()
         scheduleState();
         return;
     }
-    if (m_room.isEmpty()) {
-        scheduleState();
-        return;
-    }
-    qCInfo(lcBridge) << "entrando na sala" << m_room << "em" << m_server;
+    qCInfo(lcBridge) << "conectando a" << m_server;
     m_connecting = true;
-    m_connectedRoom = m_room;
+    m_connectedRoom = target;
     m_lastError.clear();
-    m_handler->setRoom(QStringLiteral("discord:") + m_room);
+    m_handler->setRoom(QString());
     m_handler->connectTo(m_server, m_nickname, QStringLiteral("discord:") + m_userId, savedServerPassword(m_server));
     scheduleState();
 }
@@ -250,28 +242,7 @@ void DiscordBridge::applyMembers(const QJsonArray &members)
         if (!id.isEmpty() && !m_members.contains(id))
             m_members.append(id);
     }
-    resolvePendingJoins();
-}
-
-void DiscordBridge::resolvePendingJoins()
-{
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    for (auto it = m_pendingJoins.begin(); it != m_pendingJoins.end();) {
-        const ClientInfo *client = m_handler->client(it->clid);
-        const bool member = client && client->uid.startsWith(QLatin1String("discord:"))
-            && m_members.contains(client->uid.mid(8));
-        if (!client || member || now >= it->deadline) {
-            if (client)
-                m_share->respondJoinRequest(it->stream, it->clid, member);
-            if (client && !member)
-                qCInfo(lcBridge) << "pedido recusado: fora do canal de voz" << client->nickname;
-            it = m_pendingJoins.erase(it);
-        } else {
-            ++it;
-        }
-    }
-    if (m_pendingJoins.isEmpty())
-        m_pendingTimer.stop();
+    scheduleState();
 }
 
 void DiscordBridge::listSources()
@@ -307,8 +278,7 @@ void DiscordBridge::goLiveWith(const QVariantMap &source) { startLive(source, m_
 void DiscordBridge::startLive(const QVariantMap &source, const QString &qualityId, bool audio)
 {
     if (!m_handler->isConnected()) {
-        emitError(m_room.isEmpty() ? QStringLiteral("Entre num canal de voz primeiro.")
-                                   : QStringLiteral("Ainda conectando ao servidor do OpenSpeak."));
+        emitError(m_lastError.isEmpty() ? QStringLiteral("Ainda conectando ao servidor do OpenSpeak.") : m_lastError);
         return;
     }
     const Quality *quality = &Qualities[0];
@@ -323,7 +293,7 @@ void DiscordBridge::startLive(const QVariantMap &source, const QString &qualityI
     qCInfo(lcBridge) << "transmitindo" << label << quality->id;
     m_share->startStream({
         {"name", label.left(64)},
-        {"access", int(StreamAccess::Private)}, // aceito aqui: quem está no canal de voz
+        {"access", int(StreamAccess::Public)}, // global: qualquer um do servidor assiste
         {"bitrate", quality->bitrate},
         {"width", quality->width},
         {"height", quality->height},
@@ -491,6 +461,9 @@ void DiscordBridge::sendState()
                 {"viewers", s.viewerCount},
                 {"paused", s.paused},
                 {"mine", s.ownerClid == me},
+                // Dono no meu canal de voz do Discord (só quem transmite pelo plugin tem uid discord:).
+                {"inMyChannel", ownerUid.startsWith(QLatin1String("discord:")) && m_members.contains(ownerUid.mid(8))},
+                {"fromDiscord", ownerUid.startsWith(QLatin1String("discord:"))},
                 {"quality", QStringLiteral("%1p%2").arg(s.quality.height).arg(s.quality.fps)},
             };
             if (s.ownerClid == me) {

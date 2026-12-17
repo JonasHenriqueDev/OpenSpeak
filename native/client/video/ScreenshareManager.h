@@ -9,6 +9,7 @@
 #include "AudioCapture.h"
 #include "AudioCodec.h"
 #include "ConnectionHandler.h"
+#include "KeepAwake.h"
 #include "SessionInbound.h"
 #include "SessionOutbound.h"
 #include "Settings.h"
@@ -230,6 +231,9 @@ private:
     void closePreviewsForFullscreenApp();
     void notifyChanged();
     void updateInboundMute();
+    /// Com algum stream assistido (conectando, tocando ou reconectando), não deixa o PC
+    /// suspender nem a tela desligar.
+    void updateKeepAwake();
     double effectiveVolume(const InboundView &view) const;
     QString errorMessage(const CommandResult &r) const;
 
@@ -252,6 +256,7 @@ private:
     // você assiste vazaria para a sua transmissão, então ele é silenciado.
     bool m_inboundMuted = false;
     bool m_userMuted = false;
+    KeepAwake m_keepAwake{QStringLiteral("Assistindo uma transmissão no OpenSpeak")};
 };
 
 } // namespace openspeak

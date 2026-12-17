@@ -107,7 +107,20 @@ ScreenshareManager::ScreenshareManager(ConnectionHandler *handler, Settings *set
     m_fullscreenTimer.start();
     m_changeDebounce.setSingleShot(true);
     m_changeDebounce.setInterval(16);
+    connect(&m_changeDebounce, &QTimer::timeout, this, &ScreenshareManager::updateKeepAwake);
     connect(&m_changeDebounce, &QTimer::timeout, this, &ScreenshareManager::itemsChanged);
+}
+
+void ScreenshareManager::updateKeepAwake()
+{
+    bool watching = false;
+    for (const InboundView &v : std::as_const(m_inbound)) {
+        if (v.status == InStatus::Connecting || v.status == InStatus::Playing || v.status == InStatus::Reconnecting) {
+            watching = true;
+            break;
+        }
+    }
+    m_keepAwake.setActive(watching);
 }
 
 ScreenshareManager::~ScreenshareManager()

@@ -32,7 +32,7 @@ void KeepAwake::setActive(bool active)
             REASON_CONTEXT ctx{};
             ctx.Version = POWER_REQUEST_CONTEXT_VERSION;
             ctx.Flags = POWER_REQUEST_CONTEXT_SIMPLE_STRING;
-            ctx.Reason.SimpleReasonString = reinterpret_cast<LPWSTR>(const_cast<char16_t *>(m_reason.utf16()));
+            ctx.Reason.SimpleReasonString = const_cast<LPWSTR>(reinterpret_cast<LPCWSTR>(m_reason.utf16()));
             HANDLE h = PowerCreateRequest(&ctx);
             if (h != INVALID_HANDLE_VALUE)
                 m_request = h;

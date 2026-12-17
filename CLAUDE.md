@@ -66,6 +66,8 @@ Default server `wss://openspeak.duckdns.org/ws` runs the native server on an Ora
 
 Logs (capability `CLIENT_LOGS`, both servers when `OPENSPEAK_LOG_DIR` isn't "off"; default `logs/` in the user data dir, `~/.openspeak/logs` for Node): the server writes its own log to `server-<dia>.log` and what clients send with `clientlog` {version, lines} to `clients/<dia>/<apelido>.log` (`native/server/LogStore.*`, `server/logStore.js`: 500 lines per command, 8 MB per client per day, 14 days). The native client (`native/client/core/ClientLog.*`) installs the Qt message handler, keeps a local file per day (7 days, "Abrir pasta de registros" in settings) and sends info+ lines every 5 s unless the user turns off "Enviar registros ao servidor" (`Settings.sendLogs`).
 
+Keep awake: while any watched stream is connecting, playing or reconnecting, `ScreenshareManager::updateKeepAwake` holds a Windows power request (`core/KeepAwake.*`: display + system required, reason shown in `powercfg /requests`), so the PC does not sleep or turn off the screen; it is released when the last one stops. Being in the engine, it also covers the Discord plugin helper.
+
 License: AGPL-3.0-or-later; update `THIRD_PARTY_LICENSES.md` when adding dependencies.
 
 ## Revisão e testes

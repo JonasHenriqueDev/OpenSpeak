@@ -8,6 +8,7 @@ add_library(openspeak_engine STATIC
     core/ChatModel.cpp core/ChatModel.h
     core/ClientLog.cpp core/ClientLog.h
     core/Settings.cpp core/Settings.h
+    core/KeepAwake.cpp core/KeepAwake.h
     core/AutoUpdater.cpp core/AutoUpdater.h core/UpdatePolicy.cpp core/UpdatePolicy.h
     mesh/PeerDirectory.cpp mesh/PeerDirectory.h
     mesh/MeshConnection.cpp mesh/MeshConnection.h

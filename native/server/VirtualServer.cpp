@@ -192,6 +192,8 @@ QJsonObject VirtualServer::monitoringSnapshot() const
                                        {"away", c.suspended}});
     for (const auto &[id, ch] : m_channels)
         channels.append(QJsonObject{{"cid", id}, {"name", ch.name}});
+    for (const auto &[key, cid] : m_rooms)
+        channels.append(QJsonObject{{"cid", cid}, {"name", QStringLiteral("Sala do Discord (%1)").arg(key)}});
     int viewers = 0;
     for (const auto &[id, s] : m_streams) {
         viewers += s.viewers.size();
@@ -214,7 +216,7 @@ QJsonObject VirtualServer::liveSnapshot() const
 {
     QJsonArray streams;
     for (const auto &[id, s] : m_streams) {
-        if (!s.announce)
+        if (!s.announce || isRoomCid(s.cid))
             continue;
         const auto owner = m_clients.find(s.ownerClid);
         const auto channel = m_channels.find(s.cid);
@@ -238,10 +240,15 @@ QJsonObject VirtualServer::liveSnapshot() const
     // o ServerHost, que vê os bytes do relay; aqui fica null (P2P não passa mídia).
     int clients = 0, viewers = 0;
     for (const auto &[id, c] : m_clients)
-        clients += c.loggedIn ? 1 : 0;
-    for (const auto &[id, s] : m_streams)
+        clients += c.loggedIn && !isRoomCid(c.cid) ? 1 : 0;
+    int publicStreams = 0;
+    for (const auto &[id, s] : m_streams) {
+        if (isRoomCid(s.cid))
+            continue;
+        ++publicStreams;
         viewers += int(s.viewers.size());
-    const QJsonObject stats{{"clients", clients}, {"streams", int(m_streams.size())},
+    }
+    const QJsonObject stats{{"clients", clients}, {"streams", publicStreams},
                             {"viewers", viewers}, {"mbps", QJsonValue(QJsonValue::Null)}};
     return {{"server", m_name}, {"streams", streams}, {"stats", stats}};
 }
@@ -276,7 +283,8 @@ void VirtualServer::disconnect(int clid)
         detachFromStreams(client, LeaveReason::Left);
     m_clients.erase(clid);
     if (client.loggedIn)
-        broadcast(QStringLiteral("notifyclientleftview"), {{"clid", clid}});
+        broadcastScoped(scopeOfCid(client.cid), QStringLiteral("notifyclientleftview"), {{"clid", clid}});
+    dropRoomIfEmpty(client.cid);
 }
 
 bool VirtualServer::suspend(int clid)
@@ -336,6 +344,11 @@ QJsonObject VirtualServer::handle(int clid, const QString &cmd, const QJsonObjec
     const auto handler = handlers().value(cmd, nullptr);
     if (!handler)
         fail(rc::UnknownCommand, QStringLiteral("comando desconhecido: %1").arg(cmd));
+    // Sala do Discord: isolada, sem chat, perfis nem troca de canal.
+    if (it->second.loggedIn && isRoomCid(it->second.cid)
+        && (cmd.startsWith(QLatin1String("chat")) || cmd == QLatin1String("setprofilepassword")
+            || cmd == QLatin1String("updateprofile") || cmd == QLatin1String("clientmove")))
+        fail(rc::AccessDenied, QStringLiteral("indisponível numa sala do Discord"));
     return (this->*handler)(it->second, args);
 }
 
@@ -351,8 +364,15 @@ QJsonObject VirtualServer::cmdLogin(Client &client, const QJsonObject &args)
         fail(rc::InvalidArgs, QStringLiteral("nickname e uid são obrigatórios"));
     if (!m_password.isEmpty() && !samePassword(args.value("password").toString(), m_password))
         fail(rc::AccessDenied, QStringLiteral("Senha do servidor incorreta."));
+    const QString room = args.value("room").toString();
+    if (!room.isEmpty()) {
+        static const QRegularExpression validRoom(QStringLiteral("^[A-Za-z0-9:_-]+$"));
+        if (room.size() > RoomKeyMax || !validRoom.match(room).hasMatch())
+            fail(rc::InvalidArgs, QStringLiteral("sala inválida"));
+    }
     m_profiles.refresh();
-    const ProfileStore::Profile *profile = m_profiles.find(nickname);
+    // Numa sala do Discord o apelido vem do Discord: não é perfil daqui.
+    const ProfileStore::Profile *profile = room.isEmpty() ? m_profiles.find(nickname) : nullptr;
     if (profile) {
         checkProfilePassword(ProfileStore::key(nickname), args.value("profilePassword"));
         client.profile = ProfileStore::key(nickname);
@@ -362,7 +382,7 @@ QJsonObject VirtualServer::cmdLogin(Client &client, const QJsonObject &args)
     client.guestAvatar = int(QRandomGenerator::global()->bounded(GuestAvatarCount));
     client.guestColor = GuestColors.at(QRandomGenerator::global()->bounded(int(GuestColors.size())));
     client.uid = uid;
-    client.cid = m_defaultChannel;
+    client.cid = room.isEmpty() ? m_defaultChannel : roomCid(room);
     client.loggedIn = true;
     const auto info = args.value("clientInfo").toObject();
     for (const auto &key : {"name", "version", "platform", "kind"}) {
@@ -418,6 +438,7 @@ QJsonArray VirtualServer::capabilities() const
         caps.append(CapStreamLayerPause);
     }
     caps.append(CapStreamDraw);
+    caps.append(CapDiscordRooms);
     if (m_features.textChat)
         caps.append(CapTextChat);
     return caps;
@@ -440,14 +461,24 @@ void VirtualServer::setFeatures(const Features &features)
 QJsonObject VirtualServer::view(const Client &client) const
 {
     QJsonArray channels, clients, streams;
-    const QJsonArray caps = capabilities();
-    for (const auto &[cid, ch] : m_channels)
-        channels.append(QJsonObject{{"cid", ch.cid}, {"order", ch.order}, {"name", ch.name}, {"description", ch.description}});
+    QJsonArray caps = capabilities();
+    const int scope = scopeOfCid(client.cid);
+    if (scope) // sala do Discord: sem chat (os comandos são recusados)
+        for (qsizetype i = caps.size() - 1; i >= 0; --i)
+            if (caps[i].toString() == CapTextChat)
+                caps.removeAt(i);
+    if (scope)
+        channels.append(QJsonObject{{"cid", scope}, {"order", 0}, {"name", QStringLiteral("Discord")},
+                                    {"description", QStringLiteral("Sala do canal de voz")}});
+    else
+        for (const auto &[cid, ch] : m_channels)
+            channels.append(QJsonObject{{"cid", ch.cid}, {"order", ch.order}, {"name", ch.name}, {"description", ch.description}});
     for (const auto &[id, c] : m_clients)
-        if (c.loggedIn)
+        if (c.loggedIn && scopeOfCid(c.cid) == scope)
             clients.append(publicClient(c));
     for (const auto &[id, s] : m_streams)
-        streams.append(publicStream(s));
+        if (scopeOfCid(s.cid) == scope)
+            streams.append(publicStream(s));
     return {
         {"clid", client.clid},
         {"server", QJsonObject{{"name", m_name}, {"capabilityExtensions", caps}}},
@@ -558,12 +589,12 @@ QJsonObject VirtualServer::cmdUpdateProfile(Client &client, const QJsonObject &a
 }
 
 // A mídia pesada não vai em publicClient: quem abre um card pede só a daquele perfil.
-QJsonObject VirtualServer::cmdProfileMedia(Client &, const QJsonObject &args)
+QJsonObject VirtualServer::cmdProfileMedia(Client &client, const QJsonObject &args)
 {
     m_profiles.refresh();
     const int clid = args.value("clid").toInt();
     for (const auto &[id, c] : m_clients) {
-        if (!c.loggedIn || c.clid != clid)
+        if (!c.loggedIn || c.clid != clid || scopeOfCid(c.cid) != scopeOfCid(client.cid))
             continue;
         const ProfileStore::Profile *profile = c.profile.isEmpty() ? nullptr : m_profiles.find(c.nickname);
         return {{"mediaTag", profile ? profile->mediaTag : QString()}, {"banner", profile ? profile->banner : QString()},
@@ -647,6 +678,8 @@ QJsonObject VirtualServer::cmdStreamThumbnail(Client &client, const QJsonObject 
 QJsonObject VirtualServer::cmdRequestStreamInfo(Client &client, const QJsonObject &args)
 {
     const Stream &s = stream(args.value("streamIdentifier"));
+    if (scopeOfCid(s.cid) != scopeOfCid(client.cid))
+        fail(rc::StreamNotFound);
     QJsonObject info = publicStream(s);
     if (s.ownerClid == client.clid) {
         QJsonArray viewers, pending, banned;
@@ -773,6 +806,8 @@ QJsonObject VirtualServer::cmdStreamUnban(Client &client, const QJsonObject &arg
 QJsonObject VirtualServer::cmdStreamSignaling(Client &client, const QJsonObject &args)
 {
     const Stream &s = stream(args.value("streamIdentifier"));
+    if (scopeOfCid(s.cid) != scopeOfCid(client.cid))
+        fail(rc::StreamNotFound);
     const int target = args.value("clid").toInt();
     const QJsonObject payload = args.value("payload").toObject();
     if (!args.value("payload").isObject() || !payload.value("type").isString())
@@ -817,6 +852,8 @@ qint64 drawInt(const QJsonValue &v, double min, double max)
 QJsonObject VirtualServer::cmdStreamDraw(Client &client, const QJsonObject &args)
 {
     const Stream &s = stream(args.value("streamIdentifier"));
+    if (scopeOfCid(s.cid) != scopeOfCid(client.cid))
+        fail(rc::StreamNotFound);
     if (!s.viewers.contains(client.clid))
         fail(rc::PermissionDenied);
     QJsonObject out{{"streamIdentifier", s.id}, {"clid", client.clid}};
@@ -1130,8 +1167,9 @@ void VirtualServer::stopStream(QString id, LeaveReason reason)
         return;
     if (isSfu(it->second))
         m_relay->closeStream(id);
+    const int scope = scopeOfCid(it->second.cid);
     m_streams.erase(it);
-    broadcast(QStringLiteral("notifystreamstopped"), {{"streamIdentifier", id}, {"reason", int(reason)}});
+    broadcastScoped(scope, QStringLiteral("notifystreamstopped"), {{"streamIdentifier", id}, {"reason", int(reason)}});
 }
 
 void VirtualServer::detachFromStreams(const Client &c, LeaveReason reason)
@@ -1240,11 +1278,67 @@ void VirtualServer::notify(int clid, const QString &cmd, const QJsonObject &args
     m_send(clid, {{"type", "notify"}, {"cmd", cmd}, {"args", args}});
 }
 
+int VirtualServer::scopeOfClient(int clid) const
+{
+    const auto it = m_clients.find(clid);
+    return it == m_clients.end() ? 0 : scopeOfCid(it->second.cid);
+}
+
+int VirtualServer::scopeOfArgs(const QJsonObject &args) const
+{
+    if (args.value("client").isObject())
+        return scopeOfCid(args.value("client").toObject().value("cid").toInt());
+    if (args.value("stream").isObject())
+        return scopeOfCid(args.value("stream").toObject().value("cid").toInt());
+    if (args.contains("streamIdentifier")) {
+        const auto it = m_streams.find(args.value("streamIdentifier").toString());
+        return it != m_streams.end() ? scopeOfCid(it->second.cid) : NoScope;
+    }
+    if (args.contains("clid")) {
+        const auto it = m_clients.find(args.value("clid").toInt());
+        return it != m_clients.end() ? scopeOfCid(it->second.cid) : NoScope;
+    }
+    return 0; // sem assunto (chat, capacidades): só a sala normal
+}
+
+int VirtualServer::roomCid(const QString &key)
+{
+    const auto it = m_rooms.find(key);
+    if (it != m_rooms.end())
+        return it->second;
+    if (int(m_rooms.size()) >= RoomsMax)
+        fail(rc::AccessDenied, QStringLiteral("salas demais abertas no servidor"));
+    const int cid = m_nextRoomCid++;
+    m_rooms[key] = cid;
+    return cid;
+}
+
+void VirtualServer::dropRoomIfEmpty(int cid)
+{
+    if (!isRoomCid(cid))
+        return;
+    for (const auto &[id, c] : m_clients)
+        if (c.cid == cid)
+            return;
+    for (auto it = m_rooms.begin(); it != m_rooms.end(); ++it)
+        if (it->second == cid) {
+            m_rooms.erase(it);
+            return;
+        }
+}
+
 void VirtualServer::broadcast(const QString &cmd, const QJsonObject &args, int exceptClid)
 {
+    broadcastScoped(scopeOfArgs(args), cmd, args, exceptClid);
+}
+
+void VirtualServer::broadcastScoped(int scope, const QString &cmd, const QJsonObject &args, int exceptClid)
+{
     for (const auto &[id, c] : m_clients)
-        if (c.loggedIn && id != exceptClid)
+        if (c.loggedIn && id != exceptClid && scopeOfCid(c.cid) == scope)
             notify(id, cmd, args);
+    if (scope != 0)
+        return; // as salas do Discord não aparecem no bot
     // Todo começo/mudança/fim de stream (inclusive espectadores), troca de apelido e
     // entrada/saída de usuários (contador "online" do bot) passa por aqui.
     static const QStringList liveCommands{QStringLiteral("notifystreamstarted"), QStringLiteral("notifystreamupdated"),

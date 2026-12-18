@@ -114,6 +114,9 @@ if(OPENSPEAK_BUILD_CLIENT)
     endforeach()
     target_link_libraries(openspeak_ffmpeg INTERFACE mfuuid ole32 strmiids user32 advapi32 bcrypt)
     add_subdirectory(client)
+    if(WIN32) # plugin do Sunbird: DLL e motor só para Windows
+        add_subdirectory(discord)
+    endif()
 endif()
 
 # ---------------------------------------------------------------- testes

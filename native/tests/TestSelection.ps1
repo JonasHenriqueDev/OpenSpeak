@@ -14,6 +14,7 @@ $script:IgnoredInputs = @(
     '^native/tests/TestSelection\.ps1$',
     '^native/common/Version\.',           # versão: só muda o texto exibido
     '^native/\.gitignore$',
+    '^native/discord/',                   # plugin do Sunbird: sem testes automáticos (ver discord/README.md)
     '\.md$'                               # exceto os embutidos no app, mapeados abaixo
 )
 

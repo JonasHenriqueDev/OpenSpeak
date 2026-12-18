@@ -25,7 +25,6 @@ void KeepAwake::setActive(bool active)
 {
     if (active == m_active)
         return;
-    m_active = active;
 #ifdef Q_OS_WIN
     if (active) {
         if (!m_request) {
@@ -37,17 +36,29 @@ void KeepAwake::setActive(bool active)
             if (h != INVALID_HANDLE_VALUE)
                 m_request = h;
         }
-        bool ok = m_request && PowerSetRequest(m_request, PowerRequestDisplayRequired)
-                  && PowerSetRequest(m_request, PowerRequestSystemRequired);
+        bool display = m_request && PowerSetRequest(m_request, PowerRequestDisplayRequired);
+        bool system = display && PowerSetRequest(m_request, PowerRequestSystemRequired);
+        bool ok = system;
         if (!ok) {
-            if (m_request)
+            // Pedido incompleto não vale: desfaz o que pegou e usa o estado da thread
+            // (a principal, a mesma que libera). Liberado sempre, pois o retorno (estado
+            // anterior) pode ser 0 mesmo quando funciona.
+            if (display)
                 PowerClearRequest(m_request, PowerRequestDisplayRequired);
-            // Sem pedido de energia: o estado da thread (a principal, a mesma que libera).
-            m_threadState = SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED) != 0;
-            ok = m_threadState;
+            m_threadState = true;
+            ok = SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED) != 0;
         }
-        qInfo().noquote() << "energia: suspensão e desligamento da tela bloqueados" << (ok ? "" : "(falhou)");
+        if (!ok) {
+            // Não marca como ativo: a próxima atualização tenta de novo.
+            if (!m_failLogged)
+                qWarning().noquote() << "energia: não consegui bloquear a suspensão e o desligamento da tela";
+            m_failLogged = true;
+            return;
+        }
+        m_active = true;
+        qInfo().noquote() << "energia: suspensão e desligamento da tela bloqueados";
     } else {
+        m_active = false;
         if (m_request) {
             PowerClearRequest(m_request, PowerRequestDisplayRequired);
             PowerClearRequest(m_request, PowerRequestSystemRequired);
@@ -58,6 +69,8 @@ void KeepAwake::setActive(bool active)
         }
         qInfo().noquote() << "energia: suspensão e tela liberadas";
     }
+#else
+    m_active = active;
 #endif
 }
 

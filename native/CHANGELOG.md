@@ -1,3 +1,10 @@
+# OpenSpeak 1.0.56 — a tela não apaga enquanto você assiste
+
+- **A tela não apaga enquanto você assiste:** com uma transmissão aberta (mesmo
+  conectando ou reconectando), o PC não entra em suspensão e a tela não
+  desliga sozinha. Quando você fecha a última transmissão, o Windows volta ao
+  normal. Você ainda pode suspender o PC na hora que quiser.
+
 # OpenSpeak 1.0.55 — chat de texto e visual sorteado para quem não tem perfil
 
 - **Chat de texto:** um chat único para o servidor inteiro, no estilo do

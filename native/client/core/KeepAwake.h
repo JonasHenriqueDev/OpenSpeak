@@ -23,6 +23,7 @@ private:
     bool m_active = false;
     void *m_request = nullptr;  // HANDLE do PowerCreateRequest
     bool m_threadState = false; // caiu no SetThreadExecutionState (sem pedido de energia)
+    bool m_failLogged = false;  // aviso de falha só uma vez
 };
 
 } // namespace openspeak

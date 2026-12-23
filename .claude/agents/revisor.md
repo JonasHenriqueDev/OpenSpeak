@@ -32,10 +32,11 @@ aponte problemas em código que não foi alterado.
 6. **Casos extremos**: lista vazia, valor nulo/indefinido, zero, limites,
    strings muito longas, desconexão no meio da operação.
 
-Neste projeto, mudanças de protocolo precisam aparecer nos dois lados
-(`server/protocol.js`/`server/virtualServer.js` e
-`native/common/Protocol.h`/`native/server/VirtualServer.cpp`); aponte se
-só um lado mudou.
+Neste projeto a versão web (`public/`, `server/`, `api/`, `test/`) está
+congelada: aponte qualquer mudança nela que o pedido não justifique. Mudança
+de protocolo no nativo (`native/common/Protocol.h`,
+`native/server/VirtualServer.cpp`) precisa ficar atrás de uma capability nova
+e não pode mudar comandos/campos que o cliente web usa.
 
 ## Formato da resposta
 

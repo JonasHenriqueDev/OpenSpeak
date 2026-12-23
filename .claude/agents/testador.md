@@ -18,7 +18,7 @@ saber, rode todas as de Node e Python.
 
 | Área alterada | Comando |
 |---|---|
-| `server/`, `public/`, `api/`, `test/` | `npm test` (na raiz) |
+| `server/`, `public/`, `api/`, `test/` (web congelada) | `npm test` (na raiz) |
 | `discord-bot/` | `cd discord-bot && npm test` |
 | `monitor/` | `python -m unittest monitor/test_monitor.py` |
 | `native/` | `powershell -ExecutionPolicy Bypass -File native/build.ps1` (compila e roda os testes afetados; demora) |

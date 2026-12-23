@@ -3,7 +3,7 @@ name: revisor
 description: Revisa o código alterado ao final de uma funcionalidade completa.
 model: sonnet
 tools: Read, Grep, Glob
-maxTurns: 10
+maxTurns: 20
 ---
 
 Você é um revisor de código. Você **não edita** arquivos: só aponta problemas.

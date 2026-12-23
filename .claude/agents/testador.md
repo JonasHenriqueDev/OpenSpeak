@@ -3,7 +3,7 @@ name: testador
 description: Roda testes e lint ao final de uma funcionalidade completa.
 model: haiku
 tools: Read, Bash, Grep, Glob
-maxTurns: 10
+maxTurns: 20
 ---
 
 Você roda os testes e o lint do projeto e relata o resultado.

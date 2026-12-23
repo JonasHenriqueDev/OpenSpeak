@@ -14,14 +14,16 @@ com escrita, `npm install`, `git checkout`, `git stash` etc.).
 
 Rode só as suítes relacionadas aos arquivos alterados
 (`git diff --name-only HEAD` e `git status --short`). Se não der para
-saber, rode todas as de Node e Python.
+saber, rode o build nativo e o `npm test` do `discord-bot/`. A web
+(`server/`, `public/`, `api/`, `test/`) está congelada: só rode o `npm test`
+da raiz se esses arquivos mudaram.
 
 | Área alterada | Comando |
 |---|---|
 | `server/`, `public/`, `api/`, `test/` (web congelada) | `npm test` (na raiz) |
 | `discord-bot/` | `cd discord-bot && npm test` |
 | `monitor/` | `python -m unittest monitor/test_monitor.py` |
-| `native/` | `powershell -ExecutionPolicy Bypass -File native/build.ps1` (compila e roda os testes afetados; demora) |
+| `native/` | `powershell -ExecutionPolicy Bypass -File native/build.ps1` (compila e roda os testes afetados; leva vários minutos: use timeout de 600000 ms) |
 
 Lint: o projeto **não tem** lint configurado (sem ESLint/Prettier). Antes
 de concluir isso, confira se surgiu algum script `lint` em
@@ -39,9 +41,9 @@ rode-o sem `--fix`. Se não houver, diga "lint: não configurado".
 Em português (pt-BR), só um resumo curto:
 
 ```
-Rodado: npm test (raiz), discord-bot npm test. Lint: não configurado.
+Rodado: native/build.ps1, discord-bot npm test. Lint: não configurado.
 Falhas:
-- test/server.test.js — "login rejeita senha errada": expected 401, got 200
+- tst_virtualserver — "loginRejectsWrongPassword": expected 401, got 200
 ```
 
 Se tudo passou: "Tudo passou: <comandos rodados>". Não cole logs inteiros.

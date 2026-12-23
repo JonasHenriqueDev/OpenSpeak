@@ -59,14 +59,14 @@ test('nome do webhook aceito pelo Discord', () => {
   assert.doesNotMatch(webhookName('clyde'), /clyde/i);
 });
 
-test('TikTok vira tnktok.com (vídeo, foto e link curto) e Instagram vira kkinstagram.com (reel, post)', async () => {
+test('TikTok vira kktiktok.com (vídeo e link curto) ou tnktok.com (álbum de fotos) e Instagram vira kkinstagram.com (reel, post)', async () => {
   const { rewriteLinks, linkSettings } = await import('../src/xlinks.js');
   const s = linkSettings({});
   const cases = [
-    ['https://www.tiktok.com/@fulano/video/7312345678901234567?is_from_webapp=1&sender_device=pc', 'https://tnktok.com/@fulano/video/7312345678901234567'],
-    ['https://vm.tiktok.com/ZMabc123/', 'https://vm.tnktok.com/ZMabc123/'],
-    ['https://vt.tiktok.com/ZSxyz/', 'https://vt.tnktok.com/ZSxyz/'],
-    ['https://www.tiktok.com/t/ZT8abc/', 'https://tnktok.com/t/ZT8abc/'],
+    ['https://www.tiktok.com/@fulano/video/7312345678901234567?is_from_webapp=1&sender_device=pc', 'https://kktiktok.com/@fulano/video/7312345678901234567'],
+    ['https://vm.tiktok.com/ZMabc123/', 'https://kktiktok.com/t/ZMabc123/'],
+    ['https://vt.tiktok.com/ZSxyz/', 'https://kktiktok.com/t/ZSxyz/'],
+    ['https://www.tiktok.com/t/ZT8abc/', 'https://kktiktok.com/t/ZT8abc/'],
     ['(https://www.tiktok.com/@a.b/photo/123).', '(https://tnktok.com/@a.b/photo/123).'],
     ['https://www.instagram.com/reel/DQabc-12_x/?igsh=MWQ1ZGUxMzBkMA==', 'https://kkinstagram.com/reel/DQabc-12_x/'],
     ['https://instagram.com/p/Cxyz123/', 'https://kkinstagram.com/p/Cxyz123/'],

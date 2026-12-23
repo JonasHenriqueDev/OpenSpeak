@@ -1,6 +1,6 @@
 // Correção de links para a prévia funcionar no Discord: X/Twitter (fxtwitter.com por
-// padrão, só em posts com vídeo), TikTok (tnktok.com) e reels/posts do Instagram
-// (kkinstagram.com). O envio (resposta ou webhook) fica no bot.js.
+// padrão, só em posts com vídeo), TikTok (kktiktok.com; álbuns de fotos no
+// tnktok.com) e reels/posts do Instagram (kkinstagram.com). O envio (resposta ou webhook) fica no bot.js.
 
 /** Serviços aceitos (menu do painel). */
 export const LINK_SERVICES = ['fxtwitter.com', 'fixupx.com', 'vxtwitter.com'];
@@ -14,7 +14,7 @@ export const LINK_SCOPES = ['usuarios', 'todos'];
 /** Redes corrigidas (cada servidor escolhe no painel; todas ligadas por padrão). */
 export const LINK_NETWORKS = {
   x: { label: 'X/Twitter', emoji: '🐦', description: 'posts com vídeo do x.com/twitter.com → fxtwitter (ou o serviço escolhido)' },
-  tiktok: { label: 'TikTok', emoji: '🎵', description: 'tiktok.com → tnktok.com' },
+  tiktok: { label: 'TikTok', emoji: '🎵', description: 'vídeos → kktiktok.com, álbuns de fotos → tnktok.com' },
   instagram: { label: 'Instagram', emoji: '📸', description: 'reels e posts → kkinstagram.com' },
 };
 
@@ -52,8 +52,11 @@ export function linkSettings(saved) {
 }
 
 /**
- * TikTok: https://(www.|m.|vm.|vt.)tiktok.com/<caminho> (vídeo, foto ou link curto) -> tnktok.com,
- * que só pede a troca do domínio (vm.tiktok.com/ABC -> vm.tnktok.com/ABC). Rastreio (?…) sai.
+ * TikTok: https://(www.|m.|vm.|vt.)tiktok.com/<caminho> (vídeo, foto ou link curto) -> kktiktok.com
+ * (mesmo serviço do kkinstagram: entrega o MP4 direto). O tnktok.com, usado antes, às vezes
+ * devolve um "vídeo" de 20 bytes que não toca, mas segue nos links /photo/, porque o kktiktok
+ * só mostra a primeira foto do álbum. Links curtos (vm./vt.) viram kktiktok.com/t/<código>,
+ * que não tem esses subdomínios. Rastreio (?…) sai.
  * Grupos: 1 = "<", 2 = subdomínio, 3 = caminho.
  */
 const TIKTOK_LINK = /(<)?https?:\/\/(?:(vm|vt)\.|www\.|m\.)?tiktok\.com\/([\w@.\/-]*[\w\/])(?:\?[^\s<>#]*)?(?:#[^\s<>]*)?/gi;
@@ -144,7 +147,8 @@ export function rewriteLinks(content, settings = DEFAULT_LINK_SETTINGS, { keepX 
     text = text.replace(TIKTOK_LINK, (m, angle, sub, path) => {
       // Só vídeo, foto ou link curto (vm./vt., /t/…): perfil e página inicial ficam como estão.
       if (!sub && !/(^|\/)(video|photo|v|t)\//i.test(path)) return m;
-      return keep(m, angle, `https://${sub ? `${sub.toLowerCase()}.` : ''}tnktok.com/${path}`);
+      if (/(^|\/)photo\//i.test(path)) return keep(m, angle, `https://tnktok.com/${path}`);
+      return keep(m, angle, `https://kktiktok.com/${sub && !/^t\//i.test(path) ? 't/' : ''}${path}`);
     });
   }
   if (networks.instagram) {

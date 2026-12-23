@@ -96,7 +96,7 @@ if ($DryRun) { exit 0 }
 # Só os executáveis que serão usados: mudar o motor não relinka os testes que não vão rodar.
 $targets = [System.Collections.Generic.List[string]]::new()
 $targets.Add('openspeak-server')
-if (-not $ServerOnly) { $targets.Add('OpenSpeak') }
+if (-not $ServerOnly) { $targets.Add('OpenSpeak'); $targets.Add('openspeak-discord'); $targets.Add('openspeak_sunbird') }
 foreach ($test in $selected) {
     if ($test -notlike 'ui_*' -and -not $targets.Contains($test)) { $targets.Add($test) }
 }

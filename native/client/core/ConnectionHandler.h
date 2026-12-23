@@ -147,6 +147,11 @@ public:
     bool hasClientLogs() const { return m_capabilities.contains(CapClientLogs); }
     bool hasStreamDraw() const { return m_capabilities.contains(CapStreamDraw); }
     bool hasTextChat() const { return m_capabilities.contains(CapTextChat); }
+    bool hasDiscordRooms() const { return m_capabilities.contains(CapDiscordRooms); }
+    /// Sala do Discord (DISCORD_ROOMS) para os próximos logins; vazia = sala normal.
+    /// Servidor sem a capacidade: o login falha com "error.discord_rooms_not_supported".
+    void setRoom(const QString &room) { m_room = room; }
+    QString room() const { return m_room; }
     ChatModel *chat() { return &m_chat; }
 
     /// Manda uma mensagem de texto; o resultado (erro) vem em chatSendResult.
@@ -203,6 +208,7 @@ signals:
     void chatMessageReceived(int clid, const QString &name, const QString &text);
 
 private:
+    QString m_room; // sala do Discord pedida no login
     QHash<QString, QVariantMap> m_profileMedia; // por mediaTag
     ChatModel m_chat;
     void sendChatPayload(QJsonObject args);

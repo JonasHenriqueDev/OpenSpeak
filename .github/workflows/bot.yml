@@ -1,0 +1,32 @@
+# Testes do bot do Discord e do painel de monitoramento.
+name: Bot e monitor
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['discord-bot/**', 'monitor/**', '.github/workflows/bot.yml']
+  pull_request:
+    paths: ['discord-bot/**', 'monitor/**', '.github/workflows/bot.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: discord-bot/package-lock.json
+      - name: Bot do Discord
+        working-directory: discord-bot
+        run: npm ci && npm test
+      - name: Monitor
+        if: always()
+        working-directory: monitor
+        run: python3 -m unittest -v test_monitor

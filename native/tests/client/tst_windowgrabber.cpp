@@ -41,6 +41,13 @@ QColor centerOfNextFrame(WindowGrabber &grabber)
 
 bool similar(QColor a, QColor b) { return qAbs(a.red() - b.red()) < 16 && qAbs(a.green() - b.green()) < 16 && qAbs(a.blue() - b.blue()) < 16; }
 
+// Sem mouse (máquina do GitHub Actions) o Windows não mostra cursor, e não há o que capturar.
+bool cursorShowing()
+{
+    CURSORINFO ci{sizeof(ci)};
+    return GetCursorInfo(&ci) && (ci.flags & CURSOR_SHOWING) && ci.hCursor;
+}
+
 } // namespace
 
 class TestWindowGrabber : public QObject {
@@ -83,6 +90,8 @@ private slots:
     // QScreenCapture não inclui o cursor; a captura de monitor precisa desenhá-lo.
     void monitorCaptureIncludesCursor()
     {
+        if (!cursorShowing())
+            QSKIP("o Windows não está mostrando o cursor");
         SolidWindow target(QColor(220, 30, 30));
         target.setFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
         target.setGeometry(200, 200, 400, 300);
@@ -134,6 +143,8 @@ private slots:
     // Com um overlay de outra janela sob o cursor, a imagem da tela continua com o cursor.
     void windowCaptureKeepsCursorOverOverlay()
     {
+        if (!cursorShowing())
+            QSKIP("o Windows não está mostrando o cursor");
         SolidWindow target(QColor(220, 30, 30));
         target.setFlags(Qt::Window | Qt::FramelessWindowHint);
         target.setGeometry(200, 200, 400, 300);

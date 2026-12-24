@@ -156,8 +156,9 @@ private slots:
         QCOMPARE(out.value("viewers").toList().size(), 1);
         QCOMPARE(out.value("viewers").toList().first().toMap().value("clid").toInt(), RelayClid);
         QVERIFY(out.value("video").toMap().value("sentPackets").toLongLong() > 0);
+        // As estatísticas são coletadas a cada 1 s: os quadros podem chegar antes da primeira coleta.
+        QTRY_VERIFY_WITH_TIMEOUT(mb.stats(id, 0).value("video").toMap().value("receivedPackets").toLongLong() > 0, 3000);
         const QVariantMap in = mb.stats(id, 0);
-        QVERIFY(in.value("video").toMap().value("receivedPackets").toLongLong() > 0);
         qInfo() << "envio:" << out.value("video").toMap().value("sentPackets") << "pacotes  recebimento (B):"
                 << in.value("video").toMap().value("receivedPackets") << "pacotes," << in.value("video").toMap().value("decoder").toString();
 

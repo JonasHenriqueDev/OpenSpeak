@@ -54,6 +54,9 @@ jobs:
           # A AMD republicou os cabeçalhos do AMF 1.5.3: só este port vem do commit que corrigiu o hash.
           git fetch -q --depth 1 https://github.com/microsoft/vcpkg.git f02d946abddc239688a43aadcb6d6404d035c834
           git checkout -q FETCH_HEAD -- ports/amd-amf
+          # dav1d 1.5.5: a 1.5.4 não compila no MSVC 14.52 do GitHub (no PC, com o 14.50, compila).
+          git fetch -q --depth 1 https://github.com/microsoft/vcpkg.git 74f5ea45ca78988784b810ad9bbb148ea7ff76d8
+          git checkout -q FETCH_HEAD -- ports/dav1d
           cmd //c bootstrap-vcpkg.bat -disableMetrics
           mkdir -p "$RUNNER_TEMP/vcpkg-cache"
 
@@ -75,13 +78,13 @@ jobs:
           & "$env:RUNNER_TEMP\vcpkg\vcpkg.exe" install --triplet x64-windows-static-md "--x-manifest-root=native" "--x-install-root=native\vcpkg_installed" --clean-buildtrees-after-build
           exit $LASTEXITCODE
 
-      # Salva já aqui: se o build falhar depois, a próxima execução não recompila as bibliotecas.
+      # Salva já aqui, mesmo se uma biblioteca falhar: a próxima execução aproveita as que ficaram prontas.
       - name: Guardar o cache das bibliotecas
-        if: steps.libs.outputs.cache-hit != 'true'
+        if: ${{ !cancelled() && steps.libs.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/vcpkg-cache
-          key: ${{ steps.libs.outputs.cache-primary-key }}
+          key: ${{ steps.libs.outputs.cache-primary-key }}${{ job.status != 'success' && format('-parcial-{0}', github.run_id) || '' }}
 
       - name: Compilar e testar
         shell: powershell
@@ -162,13 +165,13 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build pkg-config
           "$RUNNER_TEMP/vcpkg/vcpkg" install --triplet x64-linux --x-no-default-features --x-manifest-root=native --x-install-root=native/vcpkg_installed --clean-buildtrees-after-build
 
-      # Salva já aqui: se o build falhar depois, a próxima execução não recompila as bibliotecas.
+      # Salva já aqui, mesmo se uma biblioteca falhar: a próxima execução aproveita as que ficaram prontas.
       - name: Guardar o cache das bibliotecas
-        if: steps.libs.outputs.cache-hit != 'true'
+        if: ${{ !cancelled() && steps.libs.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/vcpkg-cache
-          key: ${{ steps.libs.outputs.cache-primary-key }}
+          key: ${{ steps.libs.outputs.cache-primary-key }}${{ job.status != 'success' && format('-parcial-{0}', github.run_id) || '' }}
 
       - name: Compilar
         run: |

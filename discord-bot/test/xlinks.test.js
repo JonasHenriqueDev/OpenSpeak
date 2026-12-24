@@ -128,3 +128,32 @@ test('XMediaChecker consulta o fxtwitter, guarda em cache e devolve null quando 
   await checker.hasVideo('3');
   assert.equal(calls.filter(u => u.endsWith('/3')).length, 2, 'falha não fica em cache');
 });
+
+test('post do X que começa por foto aponta direto para o vídeo', async () => {
+  const { rewriteLinks, tweetVideoIndex, XMediaChecker } = await import('../src/xlinks.js');
+  const media = (...types) => ({ media: { all: types.map(type => ({ type })) } });
+  assert.equal(tweetVideoIndex(media('photo', 'video')), 2);
+  assert.equal(tweetVideoIndex(media('photo', 'photo', 'gif')), 3);
+  assert.equal(tweetVideoIndex(media('video', 'photo')), 0);
+  assert.equal(tweetVideoIndex(media('photo')), 0);
+  assert.equal(tweetVideoIndex({ text: 'só texto' }), 0);
+
+  const opts = { videoIndex: new Map([['1', 2], ['2', 0]]) };
+  const link = url => rewriteLinks(url, linkSettings({}), opts).links[0];
+  assert.equal(link('https://x.com/a/status/1?s=20'), 'https://fxtwitter.com/a/status/1/video/2');
+  assert.equal(link('https://x.com/a/status/1/photo/1'), 'https://fxtwitter.com/a/status/1/photo/1', 'mídia escolhida pela pessoa fica');
+  assert.equal(link('https://x.com/a/status/2'), 'https://fxtwitter.com/a/status/2');
+  assert.equal(link('https://x.com/a/status/1/video/2?s=19'), 'https://fxtwitter.com/a/status/1/video/2');
+  assert.equal(link('https://x.com/a/status/1/video/1'), 'https://fxtwitter.com/a/status/1/video/2', 'link do vídeo nunca cai na foto');
+  assert.equal(link('https://x.com/a/status/1/video/3'), 'https://fxtwitter.com/a/status/1/video/3');
+
+  let calls = 0;
+  const checker = new XMediaChecker({ fetch: async url => {
+    calls++;
+    return url.endsWith('/9') ? { ok: false } : { ok: true, json: async () => ({ tweet: media('photo', 'video') }) };
+  } });
+  assert.equal(await checker.hasVideo('1'), true);
+  assert.equal(await checker.videoIndex('1'), 2);
+  assert.equal(calls, 1, 'uma consulta só');
+  assert.equal(await checker.videoIndex('9'), 0);
+});

@@ -85,19 +85,38 @@ export function tweetHasVideo(tweet) {
 }
 
 /**
+ * Posição (a partir de 1) do primeiro vídeo ou GIF quando o post mistura mídias e começa
+ * por foto; 0 nos outros casos. O Discord só mostra a primeira mídia desses posts, então o
+ * link precisa apontar para o vídeo (/video/N, em que N conta as fotos também).
+ */
+export function tweetVideoIndex(tweet) {
+  const all = Array.isArray(tweet?.media?.all) ? tweet.media.all : [];
+  const i = all.findIndex(m => m?.type === 'video' || m?.type === 'gif');
+  return i > 0 ? i + 1 : 0;
+}
+
+/**
  * Pergunta à API pública do fxtwitter se um post tem vídeo, com cache. `hasVideo(id)` devolve
  * true, false ou null (não deu para saber: API fora, post apagado/privado), e null conta como
- * "troca" para não perder a prévia de um vídeo.
+ * "troca" para não perder a prévia de um vídeo. `videoIndex(id)`: ver tweetVideoIndex.
  */
 export class XMediaChecker {
   constructor({ fetch: fetchFn = globalThis.fetch, timeoutMs = 4000, max = 500 } = {}) {
     this.fetch = fetchFn;
     this.timeoutMs = timeoutMs;
     this.max = max;
-    this.cache = new Map(); // id -> Promise<boolean|null>
+    this.cache = new Map(); // id -> Promise<{ video, index }|null>
   }
 
-  hasVideo(id) {
+  async hasVideo(id) {
+    return (await this.info(id))?.video ?? null;
+  }
+
+  async videoIndex(id) {
+    return (await this.info(id))?.index ?? 0;
+  }
+
+  info(id) {
     let pending = this.cache.get(id);
     if (!pending) {
       pending = this.lookup(id);
@@ -117,7 +136,7 @@ export class XMediaChecker {
       });
       if (!res.ok) return null;
       const data = await res.json();
-      return data?.tweet ? tweetHasVideo(data.tweet) : null;
+      return data?.tweet ? { video: tweetHasVideo(data.tweet), index: tweetVideoIndex(data.tweet) } : null;
     } catch {
       return null;
     }
@@ -127,9 +146,11 @@ export class XMediaChecker {
 /**
  * Troca os links das redes ligadas. Links entre < > ficam como estão (o autor pediu
  * para não ter prévia), assim como os posts do X cujo id está em `keepX` (sem vídeo).
+ * `videoIndex` (Map id -> N): posts que começam por foto ganham /video/N, a não ser que o
+ * link já aponte para uma mídia (link copiado do vídeo sempre leva a um vídeo).
  * Devolve o texto novo e a lista de links trocados (sem repetidos).
  */
-export function rewriteLinks(content, settings = DEFAULT_LINK_SETTINGS, { keepX } = {}) {
+export function rewriteLinks(content, settings = DEFAULT_LINK_SETTINGS, { keepX, videoIndex } = {}) {
   const service = settings.service ?? DEFAULT_LINK_SETTINGS.service;
   const networks = settings.networks ?? DEFAULT_LINK_SETTINGS.networks;
   const links = [];
@@ -140,8 +161,14 @@ export function rewriteLinks(content, settings = DEFAULT_LINK_SETTINGS, { keepX 
   };
   let text = String(content ?? '');
   if (networks.x) {
-    text = text.replace(X_LINK, (m, angle, user, id, rest) =>
-      keepX?.has(id) ? m : keep(m, angle, `https://${service}/${user}/status/${id}${rest}`));
+    text = text.replace(X_LINK, (m, angle, user, id, rest) => {
+      if (keepX?.has(id)) return m;
+      const first = videoIndex?.get(id) ?? 0;
+      const asked = /^\/video\/(\d+)$/i.exec(rest);
+      // Sem mídia no link, ou /video/N que na verdade é uma das fotos antes do vídeo.
+      const media = first && (!rest || (asked && Number(asked[1]) < first)) ? `/video/${first}` : rest;
+      return keep(m, angle, `https://${service}/${user}/status/${id}${media}`);
+    });
   }
   if (networks.tiktok) {
     text = text.replace(TIKTOK_LINK, (m, angle, sub, path) => {

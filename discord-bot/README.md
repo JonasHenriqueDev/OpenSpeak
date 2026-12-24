@@ -71,7 +71,7 @@ O bot corrige links de três redes para a prévia (com o vídeo tocando) funcion
 
 | Rede | Vira | Quais links |
 |---|---|---|
-| X/Twitter | `fxtwitter.com` (ou `fixupx.com` / `vxtwitter.com`) | posts com vídeo ou GIF (`/usuario/status/ID`); posts só com foto ou texto ficam com o link original |
+| X/Twitter | `fxtwitter.com` (ou `fixupx.com` / `vxtwitter.com`) | posts com vídeo ou GIF (`/usuario/status/ID`); posts só com foto ou texto ficam com o link original; se o post começa por foto e tem vídeo depois, o link vai direto para o vídeo (`/video/N`) |
 | TikTok | [`kktiktok.com`](https://kktiktok.com); álbuns de fotos (`/photo/`): [`tnktok.com`](https://github.com/okdargy/fxtiktok) | vídeos, fotos e links curtos (`vm.`/`vt.tiktok.com`, `/t/…`); perfis ficam como estão |
 | Instagram | [`kkinstagram.com`](https://kkinstagram.com) | reels, posts e IGTV (`/reel/`, `/reels/`, `/p/`, `/tv/`, com ou sem o perfil antes) |
 

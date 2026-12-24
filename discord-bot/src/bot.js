@@ -612,12 +612,17 @@ class LiveBot {
     if (!linksApplyTo(settings, this.state.users[message.author.id]?.links)) return null;
     // Posts do X só com imagem ou texto: o link original já tem prévia boa, fica como a pessoa mandou.
     const keepX = new Set();
+    // Posts que começam por foto e têm vídeo depois: o link vai direto para o vídeo.
+    const videoIndex = new Map();
     if (settings.networks.x) {
       const ids = xStatusIds(message.content).slice(0, 10);
-      const videos = await Promise.all(ids.map(id => this.xMedia.hasVideo(id)));
-      ids.forEach((id, i) => { if (videos[i] === false) keepX.add(id); });
+      const infos = await Promise.all(ids.map(id => this.xMedia.info(id)));
+      ids.forEach((id, i) => {
+        if (infos[i]?.video === false) keepX.add(id);
+        if (infos[i]?.index) videoIndex.set(id, infos[i].index);
+      });
     }
-    const { content, links } = rewriteLinks(message.content, settings, { keepX });
+    const { content, links } = rewriteLinks(message.content, settings, { keepX, videoIndex });
     return links.length ? { settings, content, links } : null;
   }
 

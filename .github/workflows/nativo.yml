@@ -51,6 +51,9 @@ jobs:
           git init -q "$RUNNER_TEMP/vcpkg" && cd "$RUNNER_TEMP/vcpkg"
           git fetch -q --depth 1 https://github.com/microsoft/vcpkg.git "$VCPKG_COMMIT"
           git checkout -q FETCH_HEAD
+          # A AMD republicou os cabeçalhos do AMF 1.5.3: só este port vem do commit que corrigiu o hash.
+          git fetch -q --depth 1 https://github.com/microsoft/vcpkg.git f02d946abddc239688a43aadcb6d6404d035c834
+          git checkout -q FETCH_HEAD -- ports/amd-amf
           cmd //c bootstrap-vcpkg.bat -disableMetrics
           mkdir -p "$RUNNER_TEMP/vcpkg-cache"
 
@@ -136,6 +139,9 @@ jobs:
           git init -q "$RUNNER_TEMP/vcpkg" && cd "$RUNNER_TEMP/vcpkg"
           git fetch -q --depth 1 https://github.com/microsoft/vcpkg.git "$VCPKG_COMMIT"
           git checkout -q FETCH_HEAD
+          # A AMD republicou os cabeçalhos do AMF 1.5.3: só este port vem do commit que corrigiu o hash.
+          git fetch -q --depth 1 https://github.com/microsoft/vcpkg.git f02d946abddc239688a43aadcb6d6404d035c834
+          git checkout -q FETCH_HEAD -- ports/amd-amf
           ./bootstrap-vcpkg.sh -disableMetrics
           mkdir -p "$RUNNER_TEMP/vcpkg-cache"
 

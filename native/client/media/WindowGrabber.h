@@ -9,14 +9,12 @@
 // cursor na transmissão de tela, que o QScreenCapture não inclui.
 
 #include <QObject>
-#include <QThread>
 #include <QVideoFrame>
 
-#include <atomic>
 #include <memory>
 
 class QScreen;
-class QTimer;
+class QThread;
 
 namespace openspeak {
 
@@ -31,6 +29,8 @@ public:
     static quintptr monitorForScreen(const QScreen *screen);
 
     void start();
+    /// Depois de voltar não sai mais nenhum sinal. Não espera uma captura presa: o PrintWindow
+    /// só retorna quando a janela capturada responde, e ela pode estar travada (ou ser nossa).
     void stop();
 
 signals:
@@ -43,13 +43,12 @@ signals:
 
 private:
     struct Impl;
-    void tick();
-    void tickMonitor();
+    struct Link;
+    class Worker;
 
-    QThread m_thread;
-    QObject *m_context = nullptr; // vive na m_thread
-    QTimer *m_timer = nullptr;    // idem
-    std::unique_ptr<Impl> m_impl; // usado só na m_thread
+    QThread *m_thread = nullptr;  // apaga a si mesma ao terminar, junto com o Worker
+    std::shared_ptr<Link> m_link; // por onde o Worker emite; cortado no stop()
+    std::unique_ptr<Impl> m_impl; // passa para o Worker no start()
     int m_fps;
 };
 

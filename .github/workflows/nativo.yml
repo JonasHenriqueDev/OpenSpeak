@@ -92,6 +92,25 @@ jobs:
           .\native\build.ps1 -AllTests -QtDir $env:QT_ROOT_DIR -Vcpkg "$env:RUNNER_TEMP\vcpkg"
           exit $LASTEXITCODE
 
+      # O Qt Test não escreve na saída do ctest daqui: repete os que falharam gravando o motivo.
+      - name: Detalhe dos testes que falharam
+        if: failure()
+        shell: powershell
+        run: |
+          $env:PATH = "$env:QT_ROOT_DIR\bin;$env:PATH"
+          $junit = 'native\build\ctest-junit.xml'
+          if (-not (Test-Path $junit)) { exit 0 }
+          New-Item -ItemType Directory -Force native\build\detalhes | Out-Null
+          foreach ($t in ([xml](Get-Content $junit -Raw)).testsuite.testcase | Where-Object { $_.status -eq 'fail' -and $_.name -like 'tst_*' }) {
+            $exe = Get-ChildItem native\build -Recurse -Filter "$($t.name).exe" | Select-Object -First 1
+            $txt = "$PWD\native\build\detalhes\$($t.name).txt"
+            $p = Start-Process $exe.FullName -ArgumentList '-o', "`"$txt,txt`"" -PassThru -NoNewWindow
+            if (-not $p.WaitForExit(150000)) { $p.Kill() }
+            Write-Host "== $($t.name)"
+            Get-Content $txt | Select-String '^(FAIL|SKIP|QFATAL|Totals|   Loc|   Actual|   Expected)'
+          }
+          exit 0
+
       - name: Instalador
         if: github.event_name != 'pull_request'
         shell: powershell
@@ -110,7 +129,9 @@ jobs:
         if: failure()
         with:
           name: logs-windows
-          path: native/build/ctest-junit.xml
+          path: |
+            native/build/ctest-junit.xml
+            native/build/detalhes
           if-no-files-found: ignore
           retention-days: 5
 

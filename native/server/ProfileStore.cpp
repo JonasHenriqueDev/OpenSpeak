@@ -84,6 +84,8 @@ void ProfileStore::load()
         const QString backup = m_file + QStringLiteral(".ilegivel-%1").arg(QDateTime::currentMSecsSinceEpoch());
         QFile::rename(m_file, backup);
         qWarning().noquote() << "perfis: não foi possível ler" << m_file << "(" << error.errorString() << "); guardado em" << backup;
+        if (!m_profiles.isEmpty())
+            save(); // um reinício não pode encontrar a pasta sem os perfis que já valiam
         return;
     }
     m_failures.clear();

@@ -63,6 +63,7 @@ inline EncoderTuning encoderTuning(const QString &name, EncoderTier tier)
         return {{{"preset", quality ? "medium" : "veryfast"},
                  {"async_depth", "1"},
                  {"low_delay_brc", "1"},
+                 {"forced_idr", "1"},
                  {"profile", "baseline"}},
                 {}};
     }

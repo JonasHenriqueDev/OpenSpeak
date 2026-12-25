@@ -1,7 +1,7 @@
 #pragma once
 // Limite de tentativas da senha do servidor por IP (lógica pura, testável): depois de
-// MaxFailures erros em WindowMs, o IP espera BlockMs. Só conta erro, então quem tem a
-// senha certa nunca é barrado por entrar muitas vezes. Retomada de sessão não passa por aqui.
+// MaxFailures erros em WindowMs, o IP espera BlockMs. Só conta erro: entrar
+// muitas vezes com a senha certa não barra (quem divide o IP com o errado espera junto). Retomada de sessão não passa por aqui.
 
 #include <QHash>
 #include <QString>

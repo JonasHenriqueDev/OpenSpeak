@@ -1028,7 +1028,7 @@ SessionOutbound *ScreenshareManager::addOutbound(OwnStream &own, int peerClid, c
         session->enableLowLayer([low] { if (const auto e = low.lock()) e->requestKeyFrame(); });
     }
     // A sessão com o servidor (SFU) segue a rota normal, nunca a da tailnet.
-    if (!relay && (m_handler->cloudMode() || (!m_handler->meshMode() && QUrl(m_settings->serverUrl()).host().endsWith(QLatin1String(".ts.net")))) && m_handler->directory())
+    if (!relay && (m_handler->cloudMode() || (!m_handler->meshMode() && serverUrlFromInput(m_settings->serverUrl()).host().endsWith(QLatin1String(".ts.net")))) && m_handler->directory())
         session->setBindAddress(m_handler->directory()->self().address.toString());
     if (!session->remoteSupportsH264()) {
         qCWarning(lcShare) << "espectador" << peerClid << "não decodifica H.264";
@@ -1130,7 +1130,7 @@ void ScreenshareManager::onJoinResponse(const QJsonObject &a)
     auto *session = new SessionInbound(id, peer, m_handler->iceServers(), [this, id, peer](const QJsonObject &payload) {
         m_conn->sendCommand(QStringLiteral("streamsignaling"), {{"streamIdentifier", id}, {"clid", peer}, {"payload", payload}});
     }, this);
-    if (!relay && (m_handler->cloudMode() || (!m_handler->meshMode() && QUrl(m_settings->serverUrl()).host().endsWith(QLatin1String(".ts.net")))) && m_handler->directory())
+    if (!relay && (m_handler->cloudMode() || (!m_handler->meshMode() && serverUrlFromInput(m_settings->serverUrl()).host().endsWith(QLatin1String(".ts.net")))) && m_handler->directory())
         session->setBindAddress(m_handler->directory()->self().address.toString());
     session->setVolume(effectiveVolume(*it));
     if (m_inboundMuted)

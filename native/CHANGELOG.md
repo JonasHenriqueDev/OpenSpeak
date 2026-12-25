@@ -1,3 +1,27 @@
+# OpenSpeak 1.0.57 — conexão e transmissão mais firmes
+
+- **Reconexão:** dá para sair enquanto aparece "Reconectando…" (antes a tela
+  ficava presa). Se a rede cair de novo no meio da volta, o app continua
+  tentando, e quem trocou a senha do perfil volta com a senha nova.
+- **Parar ou sair durante uma queda:** a transmissão que você encerrou sem
+  conexão termina mesmo quando a conexão volta.
+- **Endereço do servidor:** dá para digitar só o domínio ou o IP com a porta; o
+  app completa o resto e avisa se o endereço for inválido.
+- **Imagem que não abria ou vinha borrada:** correções na espera pelo quadro
+  completo ao trocar de qualidade, ao atrasar a decodificação e em placas AMD.
+- **Transmissão que congelava:** monitor desconectado, câmera que falha e
+  janela travada não deixam mais a imagem parada nem o app preso. Se o driver
+  da placa reiniciar, o codificador é reaberto sozinho.
+- **FPS e qualidade do áudio:** mudar essas opções com a transmissão no ar agora
+  tem efeito.
+- **Chat:** a lista volta a rolar sozinha com o histórico cheio, e uma mensagem
+  antiga não aparece mais com a foto e o nome de outra pessoa.
+- **Perfil:** o que você está digitando não some quando a sala atualiza.
+- **Privacidade:** nomes, títulos e descrições aparecem sempre como texto puro,
+  sem carregar nada de fora.
+- **Servidor:** depois de 10 senhas erradas em 10 minutos, o endereço espera 10
+  minutos. Um arquivo de perfis ilegível é guardado em vez de sobrescrito.
+
 # OpenSpeak 1.0.56 — a tela não apaga enquanto você assiste
 
 - **A tela não apaga enquanto você assiste:** com uma transmissão aberta (mesmo

@@ -131,7 +131,15 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(framesB >= 15 && framesC >= 15, 20000);
         QCOMPARE(sizeB, QSize(1280, 720));
         QCOMPARE(sizeC, QSize(1280, 720));
-        QTRY_COMPARE_WITH_TIMEOUT(snapshot().value("mediaSessions").toArray().size(), 3, 5000);
+        // O vídeo pode chegar ao espectador antes de o servidor registrar o próprio lado como
+        // conectado (máquina ocupada): espera as três sessões, senão a comparação abaixo é sorte.
+        const auto connectedSessions = [&] {
+            int n = 0;
+            for (const auto &value : snapshot().value("mediaSessions").toArray())
+                n += value.toObject().value("state").toString() == QLatin1String("connected");
+            return n;
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(connectedSessions(), 3, 20000);
         const auto metrics = snapshot();
         for (const auto &value : metrics.value("mediaSessions").toArray()) {
             const auto session = value.toObject();

@@ -59,6 +59,9 @@ public:
     bool isActive() const { return m_active; }
     QSize lastFrameSize() const { return m_lastSize; }
 
+    /// Troca a taxa da captura em uso (a da prévia não precisa ser a da transmissão).
+    void setTargetFps(int fps);
+
     /// Encaminha cada quadro também para estes sinks (pré-visualização na QML).
     /// Há um app em tela cheia (jogo etc.) em foco, fora o próprio OpenSpeak?
     static bool fullscreenAppInForeground();

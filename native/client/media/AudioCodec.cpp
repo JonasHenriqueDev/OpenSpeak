@@ -17,28 +17,38 @@ constexpr int FrameSamples = 960; // 20 ms
 
 // ================================================================ encoder
 
+namespace {
+AVCodecContext *createOpusContext(int bitrate)
+{
+    const AVCodec *codec = avcodec_find_encoder_by_name("libopus");
+    if (!codec)
+        return nullptr;
+    AVCodecContext *ctx = avcodec_alloc_context3(codec);
+    ctx->sample_rate = Rate;
+    ctx->sample_fmt = AV_SAMPLE_FMT_FLT;
+    av_channel_layout_default(&ctx->ch_layout, Channels);
+    ctx->bit_rate = bitrate;
+    ctx->time_base = {1, Rate};
+    av_opt_set(ctx->priv_data, "application", "audio", 0);
+    av_opt_set(ctx->priv_data, "frame_duration", "20", 0);
+    av_opt_set_int(ctx->priv_data, "packet_loss", 5, 0);
+    av_opt_set_int(ctx->priv_data, "fec", 1, 0);
+    if (avcodec_open2(ctx, codec, nullptr) < 0) {
+        avcodec_free_context(&ctx);
+        return nullptr;
+    }
+    return ctx;
+}
+} // namespace
+
 OpusEncoder::~OpusEncoder() { close(); }
 
 bool OpusEncoder::open(int bitrate, Output output)
 {
     std::lock_guard lock(m_mutex);
-    const AVCodec *codec = avcodec_find_encoder_by_name("libopus");
-    if (!codec)
+    m_ctx = createOpusContext(bitrate);
+    if (!m_ctx)
         return false;
-    m_ctx = avcodec_alloc_context3(codec);
-    m_ctx->sample_rate = Rate;
-    m_ctx->sample_fmt = AV_SAMPLE_FMT_FLT;
-    av_channel_layout_default(&m_ctx->ch_layout, Channels);
-    m_ctx->bit_rate = bitrate;
-    m_ctx->time_base = {1, Rate};
-    av_opt_set(m_ctx->priv_data, "application", "audio", 0);
-    av_opt_set(m_ctx->priv_data, "frame_duration", "20", 0);
-    av_opt_set_int(m_ctx->priv_data, "packet_loss", 5, 0);
-    av_opt_set_int(m_ctx->priv_data, "fec", 1, 0);
-    if (avcodec_open2(m_ctx, codec, nullptr) < 0) {
-        avcodec_free_context(&m_ctx);
-        return false;
-    }
     m_frame = av_frame_alloc();
     m_frame->nb_samples = FrameSamples;
     m_frame->format = AV_SAMPLE_FMT_FLT;
@@ -68,8 +78,13 @@ void OpusEncoder::close()
 void OpusEncoder::setBitrate(int bitrate)
 {
     std::lock_guard lock(m_mutex);
-    if (m_ctx)
-        m_ctx->bit_rate = bitrate; // libopus aplica a cada quadro
+    if (!m_ctx || m_ctx->bit_rate == bitrate)
+        return;
+    // O libopus do FFmpeg só lê o bitrate ao abrir: troca o codificador (os timestamps seguem).
+    if (AVCodecContext *ctx = createOpusContext(bitrate)) {
+        avcodec_free_context(&m_ctx);
+        m_ctx = ctx;
+    }
 }
 
 void OpusEncoder::push(const QByteArray &pcm, int sampleRate, int channels)

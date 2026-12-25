@@ -29,6 +29,9 @@ struct CommandResult {
     bool ok() const { return returnCode == QLatin1String("ok"); }
 };
 
+/// Endereço digitado -> URL do WebSocket: completa o ws(s):// e o /ws que faltarem. Vazia = inválido.
+QUrl serverUrlFromInput(const QString &input);
+
 class ServerConnection : public QObject {
     Q_OBJECT
 public:

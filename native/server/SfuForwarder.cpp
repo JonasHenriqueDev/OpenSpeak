@@ -29,7 +29,6 @@ uint32_t ticks(std::chrono::steady_clock::duration d, uint32_t clockRate)
 }
 
 constexpr uint8_t NalIdr = 5, NalSps = 7, NalStapA = 24, NalFuA = 28;
-bool startsKeyFrame(uint8_t nalType) { return nalType == NalIdr || nalType == NalSps; }
 
 /// Depois de abrir uma camada, por quantos pacotes descartar os anteriores ao
 /// keyframe (retransmissões atrasadas); passado isso a comparação de seq daria
@@ -38,7 +37,10 @@ constexpr int SwitchGuardPackets = 4000;
 
 } // namespace
 
-bool isKeyFrameStart(const std::byte *data, size_t size)
+namespace {
+/// Algum NAL que satisfaça `match` começa neste pacote RTP?
+template<typename Match>
+bool startsNal(const std::byte *data, size_t size, Match match)
 {
     if (size < 13)
         return false;
@@ -59,15 +61,26 @@ bool isKeyFrameStart(const std::byte *data, size_t size)
             const size_t len = size_t(u8(p + i) << 8 | u8(p + i + 1));
             if (len == 0 || i + 2 + len > n)
                 break;
-            if (startsKeyFrame(u8(p + i + 2) & 0x1F))
+            if (match(uint8_t(u8(p + i + 2) & 0x1F)))
                 return true;
             i += 2 + len;
         }
         return false;
     }
     if (type == NalFuA)
-        return n >= 2 && (u8(p + 1) & 0x80) && startsKeyFrame(u8(p + 1) & 0x1F);
-    return startsKeyFrame(type);
+        return n >= 2 && (u8(p + 1) & 0x80) && match(uint8_t(u8(p + 1) & 0x1F));
+    return match(type);
+}
+
+bool startsSps(const std::byte *data, size_t size)
+{
+    return startsNal(data, size, [](uint8_t type) { return type == NalSps; });
+}
+} // namespace
+
+bool isKeyFrameStart(const std::byte *data, size_t size)
+{
+    return startsNal(data, size, [](uint8_t type) { return type == NalIdr || type == NalSps; });
 }
 
 // ================================================================ EgressSink
@@ -286,7 +299,14 @@ void Forwarder::onRtp(Kind kind, int layer, const std::byte *data, size_t size)
     {
         std::lock_guard lock(m_mutex);
         if (kind == Kind::Video) {
-            onVideoLocked(layer, ssrc, seq, ts, isKeyFrameStart(data, size), now, base, out);
+            // Pacote do SPS perdido: abrir a camada no IDR (ou numa fatia do meio dele) entregaria
+            // um vídeo que o espectador não decodifica. Fonte que nunca manda SPS segue pelo IDR.
+            Source &src = m_video[size_t(layer)];
+            const bool sps = startsSps(data, size);
+            if (src.ssrc != ssrc)
+                src.sendsSps = false;
+            src.sendsSps |= sps;
+            onVideoLocked(layer, ssrc, seq, ts, sps || (!src.sendsSps && isKeyFrameStart(data, size)), now, base, out);
             plis = takeKeyFrameRequestsLocked(now);
         } else {
             Output &o = m_audio.out;

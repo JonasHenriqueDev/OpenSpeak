@@ -74,6 +74,24 @@ void VideoDecoder::stop()
         av_packet_free(&m_packet);
 }
 
+namespace {
+/// Quadro que pode ser decodificado sozinho? (H.264 em Annex B: SPS ou IDR)
+bool isH264KeyFrame(const QByteArray &au)
+{
+    for (qsizetype i = 0; i + 3 < au.size(); ++i) {
+        if (au[i] != 0 || au[i + 1] != 0 || au[i + 2] != 1)
+            continue;
+        const int type = uint8_t(au[i + 3]) & 0x1F;
+        if (type == 5 || type == 7)
+            return true;
+        if (type == 1)
+            return false;
+        i += 2;
+    }
+    return false;
+}
+} // namespace
+
 void VideoDecoder::push(const QByteArray &accessUnit)
 {
     std::lock_guard lock(m_mutex);
@@ -81,8 +99,18 @@ void VideoDecoder::push(const QByteArray &accessUnit)
         // Atrasado demais: descarta e pede um keyframe para ressincronizar.
         m_queue.clear();
         m_waitingKeyFrame = true;
+        m_skipped = 0;
         if (m_requestKeyFrame)
             m_requestKeyFrame();
+    }
+    if (m_waitingKeyFrame && m_codecName != QLatin1String("AV1")) {
+        // Sem a referência o quadro só sairia borrado: espera o keyframe pedido.
+        if (!isH264KeyFrame(accessUnit)) {
+            if (++m_skipped % 60 == 0 && m_requestKeyFrame)
+                m_requestKeyFrame(); // o pedido pode ter se perdido
+            return;
+        }
+        m_waitingKeyFrame = false;
     }
     m_queue.push_back(accessUnit);
     m_cv.notify_one();

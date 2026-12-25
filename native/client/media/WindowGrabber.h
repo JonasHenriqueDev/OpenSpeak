@@ -32,13 +32,14 @@ public:
 
     void start();
     void stop();
+    void setFps(int fps);
 
 signals:
     void frameReady(const QVideoFrame &frame);
     /// Método em uso, para as informações da transmissão ("Duplicação de tela (DXGI)"...).
     void methodChanged(const QString &method);
     void windowClosed();
-    /// Só monitor: sem quadro em ~2 s (já parou; o VideoSource volta para o QScreenCapture).
+    /// Só monitor: sem quadro em ~2 s ou monitor desconectado (já parou; o VideoSource volta para o QScreenCapture).
     void fallbackRequested();
 
 private:
@@ -50,7 +51,7 @@ private:
     QObject *m_context = nullptr; // vive na m_thread
     QTimer *m_timer = nullptr;    // idem
     std::unique_ptr<Impl> m_impl; // usado só na m_thread
-    int m_fps;
+    std::atomic<int> m_fps;
 };
 
 } // namespace openspeak

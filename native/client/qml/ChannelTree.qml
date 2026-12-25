@@ -48,7 +48,7 @@ Rectangle {
                             Icon { name: "channel"; size: 16; color: channel.modelData.current ? Theme.accent : Theme.textFaint }
                             Label {
                                 Layout.fillWidth: true
-                                text: channel.modelData.name
+                                textFormat: Text.PlainText; text: channel.modelData.name
                                 elide: Text.ElideRight
                                 color: channel.modelData.current ? Theme.text : Theme.textDim
                                 font.weight: Font.Medium
@@ -91,7 +91,7 @@ Rectangle {
                                         size: 18
                                     }
                                     Label {
-                                        text: client.modelData.name
+                                        textFormat: Text.PlainText; text: client.modelData.name
                                         color: client.modelData.color || Theme.text
                                         font.weight: client.modelData.me ? Font.DemiBold : Font.Normal
                                         elide: Text.ElideRight
@@ -128,13 +128,13 @@ Rectangle {
                                     hoverEnabled: clickable
                                     onClicked: if (clickable) root.streamClicked(modelData.streamIdentifier)
                                     ToolTip.visible: hovered && !streamViewers.hovered
-                                    ToolTip.text: modelData.name
+                                    ToolTip.text: modelData.name.replace(/</g, "‹") // o balão aceitaria HTML
                                     contentItem: RowLayout {
                                         spacing: 6
                                         Icon { name: root.typeIcon(streamRow.modelData.type); size: 14; color: Theme.textDim }
                                         Label {
                                             Layout.fillWidth: true
-                                            text: streamRow.modelData.name
+                                            textFormat: Text.PlainText; text: streamRow.modelData.name
                                             color: Theme.textDim
                                             font.pixelSize: 12
                                             elide: Text.ElideRight

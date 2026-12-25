@@ -1,8 +1,10 @@
 #include "ServerConnection.h"
 #include "Version.h"
 
+#include <QHostAddress>
 #include <QJsonDocument>
 #include <QLoggingCategory>
+#include <QSignalBlocker>
 #include <QSysInfo>
 
 namespace openspeak {
@@ -16,6 +18,26 @@ constexpr int LivenessTimeoutMs = 15'000;
 constexpr int ReconnectTimeoutMs = 10'000;
 constexpr int MaxReconnectTimeoutMs = 20'000;
 Q_LOGGING_CATEGORY(lcConn, "openspeak.connection")
+}
+
+QUrl serverUrlFromInput(const QString &input)
+{
+    QString text = input.trimmed();
+    const qsizetype scheme = text.indexOf(QLatin1String("://"));
+    if (scheme < 0) {
+        // Com porta é um servidor na rede local ou caseiro (sem TLS); só o domínio, um site com TLS.
+        const QUrl guess(QStringLiteral("ws://") + text);
+        const bool plain = guess.port() > 0 || guess.host() == QLatin1String("localhost") || !QHostAddress(guess.host()).isNull();
+        text.prepend(plain ? QStringLiteral("ws://") : QStringLiteral("wss://"));
+    } else if (text.startsWith(QLatin1String("http"), Qt::CaseInsensitive)) {
+        text.replace(0, 4, QStringLiteral("ws")); // http -> ws, https -> wss
+    }
+    QUrl url(text);
+    if (!url.isValid() || url.host().isEmpty() || (url.scheme() != QLatin1String("ws") && url.scheme() != QLatin1String("wss")))
+        return {};
+    if (url.path().isEmpty() || url.path() == QLatin1String("/"))
+        url.setPath(QStringLiteral("/ws"));
+    return url;
 }
 
 // ===================================================== WebSocketConnection
@@ -41,7 +63,8 @@ WebSocketConnection::WebSocketConnection(QObject *parent) : ServerConnection(par
                     emit notification("cloudconnection", {{"reconnecting", false}});
                 } else if (r.returnCode == "session_expired") {
                     qCInfo(lcConn) << "sessão expirou no servidor, entrando de novo";
-                    m_resumeToken.clear();
+                    // O token velho fica até o login novo valer: se a rede cair no meio, a queda
+                    // cai no caminho da reconexão em vez de tirar a pessoa da sala.
                     auto fresh = m_loginArgs;
                     fresh.remove("resumeClid"); fresh.remove("resumeToken");
                     sendCommand("login", fresh, [this](const CommandResult &result) {
@@ -51,7 +74,12 @@ WebSocketConnection::WebSocketConnection(QObject *parent) : ServerConnection(par
                             view.insert("restarted", true);
                             emit notification("cloudview", view);
                             emit notification("cloudconnection", {{"reconnecting", false}});
-                        } else { m_stopped = true; m_ws.close(); emit disconnected(result.error); }
+                        } else if (result.returnCode == "disconnected" || result.returnCode == "timeout") {
+                            m_ws.close(); // tenta de novo na próxima reconexão
+                        } else {
+                            m_resumeToken.clear();
+                            m_stopped = true; m_ws.close(); emit disconnected(result.error);
+                        }
                     });
                 } else if (r.returnCode == "access_denied") {
                     m_stopped = true; m_ws.close(); emit disconnected(r.error);
@@ -150,7 +178,20 @@ void WebSocketConnection::close() {
         m_ws.sendTextMessage(QString::fromUtf8(QJsonDocument(msg).toJson(QJsonDocument::Compact)));
         m_ws.flush();
     }
+    // Entre uma queda e a reconexão não há socket para fechar, então ninguém avisaria a
+    // tela: sair ficaria preso em "Reconectando…".
+    const bool waiting = !m_resumeToken.isEmpty() && !isConnected();
     m_resumeToken.clear(); m_loginArgs = {};
+    if (waiting) {
+        m_retryScheduled = false;
+        {
+            const QSignalBlocker blocker(&m_ws);
+            m_ws.abort();
+        }
+        failAll(QStringLiteral("disconnected"));
+        emit disconnected(QStringLiteral("bye"));
+        return;
+    }
     m_ws.close(QWebSocketProtocol::CloseCodeNormal, QStringLiteral("bye"));
 }
 
@@ -192,6 +233,14 @@ void WebSocketConnection::sendCommand(const QString &cmd, const QJsonObject &arg
                 if (m_cloud && !m_resumeToken.isEmpty())
                     m_heartbeat.start();
             }
+            if (next) next(r);
+        };
+    }
+    if (cmd == "setprofilepassword") {
+        // A reentrada depois de uma queda precisa da senha nova.
+        callback = [this, password = args.value("password"), next = std::move(callback)](const CommandResult &r) {
+            if (r.ok() && !m_loginArgs.isEmpty())
+                m_loginArgs["profilePassword"] = password;
             if (next) next(r);
         };
     }

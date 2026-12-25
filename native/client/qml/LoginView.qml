@@ -182,7 +182,7 @@ Rectangle {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: root.message.startsWith("tailnet_") || root.message === "listen_failed" ? I18n.t("tailnet.error." + root.message) : root.message
+                    textFormat: Text.PlainText; text: root.message.startsWith("tailnet_") || root.message === "listen_failed" ? I18n.t("tailnet.error." + root.message) : root.message
                     color: Theme.textDim
                     visible: text.length > 0
                 }

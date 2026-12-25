@@ -69,7 +69,7 @@ Column {
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: toast.text
+                        textFormat: Text.PlainText; text: toast.text
                         wrapMode: Text.WordWrap
                         color: Theme.text
                     }

@@ -137,6 +137,11 @@ void ConnectionHandler::connectTailnet(const QString &nickname)
 void ConnectionHandler::connectTo(const QString &url, const QString &nickname, const QString &uid, const QString &password,
                                   const QString &profilePassword)
 {
+    const QUrl address = serverUrlFromInput(url);
+    if (!address.isValid()) {
+        emit connectFailed(tr("endereço do servidor inválido"));
+        return;
+    }
     m_cloudMode = false;
     m_ws->setCloudMode(false);
     m_pendingNickname = nickname;
@@ -147,7 +152,7 @@ void ConnectionHandler::connectTo(const QString &url, const QString &nickname, c
     m_loginRejected = false;
     m_connection.setBackend(m_ws);
     emit connectionChanged();
-    m_ws->open(QUrl(url));
+    m_ws->open(address);
 }
 
 void ConnectionHandler::connectCloud(const QString &nickname, const QString &uid)
@@ -514,6 +519,8 @@ void ConnectionHandler::loadChatImage(int id)
         const QString image = r.data.value("image").toString();
         if (r.ok() && image.startsWith(QLatin1String("data:image/")))
             m_chat.setImage(id, image);
+        else if (r.returnCode == QLatin1String("disconnected") || r.returnCode == QLatin1String("timeout"))
+            m_chat.retryImage(id); // queda no meio: não é imagem expirada
         else
             m_chat.setImageExpired(id);
     });

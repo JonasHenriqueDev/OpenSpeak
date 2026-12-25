@@ -352,6 +352,24 @@ private slots:
         QCOMPARE(expectError(server->connect(), "login", {{"nickname", "Jonas"}, {"uid", "u"}, {"profilePassword", "gerada"}}), QStringLiteral("<sem erro>"));
     }
 
+    void unreadableProfilesFileIsKeptAside()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath("profiles.json");
+        QFile bad(file);
+        QVERIFY(bad.open(QIODevice::WriteOnly));
+        bad.write("{\"profiles\": {\"jonas\"");
+        bad.close();
+        server->setProfilesFile(file);
+        server->handle(login("Ana"), "setprofilepassword", {{"password", "segredo"}});
+        const QStringList kept = QDir(dir.path()).entryList({QStringLiteral("profiles.json.ilegivel-*")});
+        QCOMPARE(kept.size(), 1);
+        QFile aside(dir.filePath(kept.first()));
+        QVERIFY(aside.open(QIODevice::ReadOnly));
+        QCOMPARE(aside.readAll(), QByteArray("{\"profiles\": {\"jonas\""));
+        QVERIFY(QFile::exists(file));
+    }
+
     // Mesmo vetor de test/server.test.js: os dois servidores leem o arquivo um do outro.
     void profileHashMatchesNodeServer()
     {

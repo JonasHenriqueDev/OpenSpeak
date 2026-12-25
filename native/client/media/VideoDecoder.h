@@ -59,7 +59,8 @@ private:
     AVCodecContext *m_ctx = nullptr;
     AVFrame *m_frame = nullptr;
     AVPacket *m_packet = nullptr;
-    bool m_waitingKeyFrame = true;
+    bool m_waitingKeyFrame = false; // a fila estourou; protegido por m_mutex
+    int m_skipped = 0;
 
     VideoDecoderStats m_stats;
     double m_timeAcc = 0;

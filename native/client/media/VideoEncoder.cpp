@@ -363,8 +363,19 @@ bool VideoEncoder::encodeFrame(const QVideoFrame &input, qint64 timestampUs)
 
     QElapsedTimer timer;
     timer.start();
-    if (avcodec_send_frame(m_ctx, m_frame) < 0)
+    if (avcodec_send_frame(m_ctx, m_frame) < 0) {
+        if (m_frame->pict_type == AV_PICTURE_TYPE_I)
+            m_keyFrameRequested = true; // o pedido não se perde com o quadro
+        // Driver reiniciado ou GPU perdida: o codificador não se recupera sozinho. Reabre
+        // (o próximo quadro escolhe o primeiro que funcionar).
+        if (++m_sendFailures >= MaxSendFailures) {
+            qCWarning(lcEnc) << m_encoderName << "parou de aceitar quadros: reabrindo";
+            m_sendFailures = 0;
+            closeCodec();
+        }
         return false;
+    }
+    m_sendFailures = 0;
     // O tempo é só do codificador: a entrega (mutex dos espectadores, envio pela
     // rede) fica fora, para o recuo do EncoderLoadGuard medir a GPU e não o upload.
     std::vector<EncodedVideoFrame> encoded;

@@ -12,6 +12,7 @@ namespace {
 constexpr int ConnectTimeoutMs = 20'000;
 constexpr int DisconnectedGraceMs = 4'000;
 constexpr int MaxReconnectAttempts = 5;
+constexpr int MaxPendingCandidates = 64; // guardados até a descrição remota chegar
 
 std::vector<rtc::IceServer> toIceServers(const QJsonArray &list)
 {
@@ -54,7 +55,7 @@ RtcSession::RtcSession(QString streamId, int peerClid, QJsonArray iceServers, bo
     });
     m_disconnectTimer.setSingleShot(true);
     connect(&m_disconnectTimer, &QTimer::timeout, this, [this] {
-        if (m_pc && m_pc->state() == rtc::PeerConnection::State::Disconnected)
+        if (m_pc && m_pc->state() != rtc::PeerConnection::State::Connected)
             reconnect();
     });
 }
@@ -118,6 +119,7 @@ void RtcSession::createPeerConnection()
         m_pc->resetCallbacks();
         m_pc->close();
     }
+    m_disconnectTimer.stop();
     const int gen = ++m_generation;
     m_pendingCandidates.clear();
     m_announced.clear();
@@ -169,15 +171,17 @@ void RtcSession::createPeerConnection()
     m_pc->onStateChange([this, gen](rtc::PeerConnection::State s) {
         post(gen, [this, s] {
             using S = rtc::PeerConnection::State;
-            m_disconnectTimer.stop();
             if (s == S::Connected) {
+                m_disconnectTimer.stop();
                 m_connectTimer.stop();
                 m_reconnectAttempts = 0;
                 setState(State::Connected);
                 onConnected();
             } else if (s == S::Disconnected) {
+                // Voltar a "Connecting" não cancela o prazo: só a conexão refeita cancela.
                 m_disconnectTimer.start(DisconnectedGraceMs);
             } else if (s == S::Failed) {
+                m_disconnectTimer.stop();
                 reconnect();
             }
         });
@@ -261,7 +265,8 @@ void RtcSession::onCandidate(const QJsonObject &payload)
     if (!c.isObject())
         return; // null = fim dos candidatos
     if (!m_pc || !m_pc->remoteDescription()) {
-        m_pendingCandidates.append(c.toObject());
+        if (m_pendingCandidates.size() < MaxPendingCandidates)
+            m_pendingCandidates.append(c.toObject());
         return;
     }
     addCandidate(c.toObject());

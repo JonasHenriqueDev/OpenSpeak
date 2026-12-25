@@ -461,6 +461,13 @@ Dialog {
                             from: 250; to: 20000; step: 250
                             value: (dialog.cfg.bitrate || 3000000) / 1000
                             onMoved: dialog.patch({ bitrate: value * 1000 })
+                            // Arrastar desfaz o vínculo do value: escolher um perfil precisa mover o slider.
+                            Connections {
+                                target: dialog
+                                function onCfgChanged() {
+                                    if (!bitrateSlider.pressed) bitrateSlider.value = (dialog.cfg.bitrate || 3000000) / 1000
+                                }
+                            }
                         }
                         Label { text: Math.round(bitrateSlider.value) + " Kbps"; color: Theme.text; font.pixelSize: 11 }
                     }

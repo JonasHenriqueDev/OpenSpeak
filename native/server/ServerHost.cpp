@@ -431,9 +431,18 @@ void ServerHost::onMessage(QWebSocket *ws, const QString &text)
         resumeSession(ws, clid, msg);
         return;
     }
-    if (cmd == QLatin1String("login"))
-        m_server.setPassword(currentPassword());
     QJsonObject reply{{"type", "res"}, {"id", msg.value("id")}};
+    if (cmd == QLatin1String("login")) {
+        const QString password = currentPassword();
+        m_server.setPassword(password);
+        if (!password.isEmpty() && m_passwordGuard.blocked(info.ip, info.lastActivityAt)) {
+            reply["return_code"] = rc::AccessDenied;
+            reply["error"] = QStringLiteral("Muitas tentativas com a senha errada. Aguarde alguns minutos.");
+            sendTo(clid, reply);
+            dropClient(clid);
+            return;
+        }
+    }
     if (cmd == QLatin1String("logout")) {
         reply["return_code"] = rc::Ok;
         reply["data"] = QJsonObject{};
@@ -456,6 +465,7 @@ void ServerHost::onMessage(QWebSocket *ws, const QString &text)
     // Senha errada: derruba a conexão (cada nova tentativa paga um handshake).
     if (cmd == QLatin1String("login") && reply.value("return_code").toString() == rc::AccessDenied) {
         qCInfo(lcServer).noquote() << "senha incorreta clid=" << clid << "de" << info.ip;
+        m_passwordGuard.fail(info.ip, info.lastActivityAt);
         dropClient(clid);
         return;
     }

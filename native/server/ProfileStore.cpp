@@ -75,9 +75,20 @@ void ProfileStore::load()
     const QFileInfo info(m_file);
     m_fileTime = info.lastModified();
     m_fileSize = info.size();
+    QJsonParseError error{};
+    const QJsonDocument doc = QJsonDocument::fromJson(in.readAll(), &error);
+    in.close();
+    if (!doc.isObject()) {
+        // Ilegível: guarda de lado em vez de sobrescrever todos os perfis na próxima alteração.
+        // Com o servidor já no ar, os perfis em memória continuam valendo.
+        const QString backup = m_file + QStringLiteral(".ilegivel-%1").arg(QDateTime::currentMSecsSinceEpoch());
+        QFile::rename(m_file, backup);
+        qWarning().noquote() << "perfis: não foi possível ler" << m_file << "(" << error.errorString() << "); guardado em" << backup;
+        return;
+    }
     m_failures.clear();
     m_profiles.clear();
-    const QJsonObject profiles = QJsonDocument::fromJson(in.readAll()).object().value("profiles").toObject();
+    const QJsonObject profiles = doc.object().value("profiles").toObject();
     for (auto it = profiles.begin(); it != profiles.end(); ++it) {
         const QJsonObject p = it.value().toObject();
         m_profiles.insert(it.key(), {p.value("nickname").toString(), p.value("password").toString(), p.value("displayName").toString(),

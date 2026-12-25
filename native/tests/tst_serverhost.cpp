@@ -72,6 +72,35 @@ private slots:
 
     void cleanup() { host.reset(); }
 
+    void wrongPasswordIsLimitedPerIp()
+    {
+        PasswordGuard guard;
+        for (int i = 0; i < PasswordGuard::MaxFailures; ++i) {
+            QVERIFY(!guard.blocked("a", i));
+            guard.fail("a", i);
+        }
+        QVERIFY(guard.blocked("a", 100));
+        QVERIFY(!guard.blocked("b", 100));
+        QVERIFY(!guard.blocked("a", 100 + PasswordGuard::BlockMs));
+
+        ServerHost::Options options;
+        options.port = 0;
+        options.address = QHostAddress::LocalHost;
+        options.password = "certa";
+        ServerHost locked(options);
+        QVERIFY(locked.start());
+        const auto attempt = [&](const QString &password) {
+            Peer peer(locked.port());
+            if (!QTest::qWaitFor([&] { return peer.ws.state() == QAbstractSocket::ConnectedState; }, 5000))
+                return QStringLiteral("sem conexão");
+            return peer.command("login", {{"nickname", "x"}, {"uid", "x"}, {"password", password}}).value("return_code").toString();
+        };
+        QCOMPARE(attempt("certa"), QString(rc::Ok));
+        for (int i = 0; i < PasswordGuard::MaxFailures; ++i)
+            QCOMPARE(attempt("errada"), QString(rc::AccessDenied));
+        QCOMPARE(attempt("certa"), QString(rc::AccessDenied));
+    }
+
     void dropWithoutLogoutSuspendsAndResumes()
     {
         Peer alice(port), bob(port);

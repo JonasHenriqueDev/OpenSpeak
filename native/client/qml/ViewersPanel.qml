@@ -8,6 +8,7 @@ ScrollView {
     id: root
     property string streamId
     property var info: Screenshare.viewers(streamId)
+    onStreamIdChanged: info = Screenshare.viewers(streamId) // a atribuição abaixo desfaz o vínculo
     contentWidth: availableWidth
     clip: true
 
@@ -70,7 +71,7 @@ ScrollView {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 0
-                        Label { text: modelData.nickname; color: Theme.text; Layout.fillWidth: true; elide: Text.ElideRight }
+                        Label { textFormat: Text.PlainText; text: modelData.nickname; color: Theme.text; Layout.fillWidth: true; elide: Text.ElideRight }
                         Label {
                             visible: !!modelData.identity
                             text: modelData.identity || ""
@@ -116,7 +117,7 @@ ScrollView {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 0
-                        Label { text: modelData.nickname; color: Theme.text; Layout.fillWidth: true; elide: Text.ElideRight }
+                        Label { textFormat: Text.PlainText; text: modelData.nickname; color: Theme.text; Layout.fillWidth: true; elide: Text.ElideRight }
                         Label {
                             visible: !!modelData.identity
                             text: modelData.identity || ""
@@ -152,7 +153,7 @@ ScrollView {
                     required property var modelData
                     Layout.fillWidth: true
                     Icon { name: "ban"; size: 16; color: Theme.textDim }
-                    Label { text: modelData.nickname; color: Theme.text; Layout.fillWidth: true; elide: Text.ElideRight }
+                    Label { textFormat: Text.PlainText; text: modelData.nickname; color: Theme.text; Layout.fillWidth: true; elide: Text.ElideRight }
                     Button {
                         flat: true
                         text: I18n.t("video.viewers.action.unban")

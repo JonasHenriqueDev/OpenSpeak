@@ -142,8 +142,8 @@ private:
         QString id;
         StreamConfig config;
         std::unique_ptr<VideoSource> source;
-        std::unique_ptr<VideoEncoder> encoder;
-        std::unique_ptr<VideoEncoder> encoderLow; // simulcast (SFU): camada baixa
+        std::shared_ptr<VideoEncoder> encoder;
+        std::shared_ptr<VideoEncoder> encoderLow; // simulcast (SFU): camada baixa
         std::unique_ptr<AudioCapture> audio;
         QString audioLabel;            // como o áudio está sendo capturado (estatísticas)
         bool excludingDiscord = false; // o Discord (e não o OpenSpeak) está fora da captura
@@ -229,6 +229,9 @@ private:
     void setInboundError(InboundView &view, const QString &key);
     void collectStats();
     void closePreviewsForFullscreenApp();
+    /// Comando que não pode se perder numa queda: repetido quando a sessão é retomada.
+    void sendOrDefer(const QString &cmd, const QJsonObject &args);
+    void sendDeferred();
     void notifyChanged();
     void updateInboundMute();
     /// Com algum stream assistido (conectando, tocando ou reconectando), não deixa o PC
@@ -246,6 +249,7 @@ private:
     std::map<QString, std::unique_ptr<OwnStream>> m_own;
     QMap<QString, InboundView> m_inbound;
     QMap<QString, QList<QJsonObject>> m_earlySignals;
+    QList<std::pair<QString, QJsonObject>> m_deferred;
     QTimer m_statsTimer;
     QTimer m_drawFlush; // junta os pontos do traço em mensagens de ~40 ms
     QTimer m_drawFade;  // anima o fade e descarta os pontos vencidos

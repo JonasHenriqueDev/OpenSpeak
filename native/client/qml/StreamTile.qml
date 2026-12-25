@@ -367,7 +367,7 @@ Rectangle {
                 spacing: 4
                 Label {
                     Layout.fillWidth: true
-                    text: tile.data_.name + (tile.own ? "" : "  ·  " + tile.data_.ownerName)
+                    textFormat: Text.PlainText; text: tile.data_.name + (tile.own ? "" : "  ·  " + tile.data_.ownerName)
                     elide: Text.ElideRight
                     color: Theme.text
                     font.pixelSize: 15
@@ -570,7 +570,7 @@ Rectangle {
                 spacing: 2
                 Label {
                     Layout.fillWidth: true
-                    text: tile.data_.name + (tile.own ? "" : "  ·  " + tile.data_.ownerName)
+                    textFormat: Text.PlainText; text: tile.data_.name + (tile.own ? "" : "  ·  " + tile.data_.ownerName)
                     elide: Text.ElideRight
                     color: Theme.text
                     font.weight: Font.DemiBold
@@ -706,6 +706,7 @@ Rectangle {
             Label {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
+                textFormat: Text.PlainText
                 text: tile.data_.name
                 elide: Text.ElideRight
                 font.pixelSize: 15
@@ -717,7 +718,7 @@ Rectangle {
                 visible: !tile.small
                 spacing: 5
                 Icon { name: tile.typeIcon(tile.data_.type); size: 14; color: Theme.textDim }
-                Label { text: tile.data_.ownerName; color: Theme.textDim; font.pixelSize: 12 }
+                Label { textFormat: Text.PlainText; text: tile.data_.ownerName; color: Theme.textDim; font.pixelSize: 12 }
                 Label { text: "•"; color: Theme.textFaint }
                 Icon { name: tile.accessIcon(tile.data_.access); size: 14; color: Theme.textDim }
                 Label { text: "•"; color: Theme.textFaint }
@@ -840,7 +841,7 @@ Rectangle {
             Icon { name: tile.typeIcon(tile.data_.type); size: 15; color: Theme.textDim }
             Label {
                 Layout.fillWidth: true
-                text: tile.data_.name + (tile.own ? "" : "  ·  " + tile.data_.ownerName)
+                textFormat: Text.PlainText; text: tile.data_.name + (tile.own ? "" : "  ·  " + tile.data_.ownerName)
                 elide: Text.ElideRight
                 color: Theme.text
                 font.weight: Font.DemiBold

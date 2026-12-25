@@ -164,6 +164,15 @@ void ChatModel::setImage(int id, const QString &dataUrl)
         emit pinnedChanged();
 }
 
+void ChatModel::retryImage(int id)
+{
+    const int row = indexOf(id);
+    if (row < 0)
+        return;
+    m_rows[row].imageState.clear();
+    emit dataChanged(index(row), index(row), {ImageStateRole});
+}
+
 void ChatModel::setImageExpired(int id)
 {
     const int row = indexOf(id);

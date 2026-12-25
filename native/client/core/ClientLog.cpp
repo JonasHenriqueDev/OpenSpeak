@@ -177,7 +177,16 @@ void ClientLog::flush()
     if (lines.isEmpty())
         return;
     m_handler->connection()->sendCommand(QStringLiteral("clientlog"),
-                                         {{"version", m_version}, {"lines", QJsonArray::fromStringList(lines)}});
+                                         {{"version", m_version}, {"lines", QJsonArray::fromStringList(lines)}},
+                                         [lines](const CommandResult &r) {
+        if (r.returnCode != QLatin1String("disconnected"))
+            return;
+        // A conexão caiu antes da resposta: são justamente os registros da queda.
+        State &s = state();
+        std::lock_guard lock(s.mutex);
+        for (auto it = lines.rbegin(); it != lines.rend() && s.queue.size() < size_t(MaxQueued); ++it)
+            s.queue.push_front(*it);
+    });
 }
 
 } // namespace openspeak

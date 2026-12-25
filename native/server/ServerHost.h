@@ -4,6 +4,7 @@
 
 #include "DiscordAuth.h"
 #include "LogStore.h"
+#include "PasswordGuard.h"
 #include "VirtualServer.h"
 
 #include <QDir>
@@ -96,6 +97,7 @@ private:
         quint64 rxBytes = 0, txBytes = 0;
     };
     QHash<int, ConnectionInfo> m_connectionInfo;
+    PasswordGuard m_passwordGuard;
     QTimer m_heartbeat;
     QTimer m_logPrune;
     QTimer m_monitoring;

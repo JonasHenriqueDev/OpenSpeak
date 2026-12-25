@@ -106,6 +106,20 @@ private slots:
         QVERIFY(!f.hasLayer(LowLayer));
     }
 
+    void doesNotOpenOnIdrWhenSpsWasLost()
+    {
+        constexpr uint8_t Idr = 0x65;
+        Forwarder f;
+        feed(f, Kind::Video, HighLayer, rtp(1, 0, 0xA, NalSps)); // a fonte manda SPS
+        auto a = std::make_shared<CaptureSink>();
+        f.addSink(a);
+        feed(f, Kind::Video, HighLayer, rtp(3, 3000, 0xA, Idr)); // o seq 2 (SPS) se perdeu
+        QVERIFY(a->video().empty());
+        feed(f, Kind::Video, HighLayer, rtp(4, 6000, 0xA, NalSps));
+        feed(f, Kind::Video, HighLayer, rtp(5, 6000, 0xA, Idr));
+        QCOMPARE(a->video().size(), size_t(2));
+    }
+
     void switchesLayerOnlyAtKeyFrame()
     {
         Forwarder f;

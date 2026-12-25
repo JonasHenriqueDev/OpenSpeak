@@ -54,6 +54,22 @@ void ChatStore::setDir(const QString &dir)
         m_entries.push_back(std::move(entry));
     }
     trim();
+    removeOrphanImages();
+}
+
+// Queda entre gravar a imagem e a lista: o arquivo ficaria no disco para sempre.
+void ChatStore::removeOrphanImages() const
+{
+    QDir images(QDir(m_dir).filePath(QStringLiteral("images")));
+    for (const QString &name : images.entryList({QStringLiteral("*.txt")}, QDir::Files)) {
+        bool ok = false;
+        const int id = name.chopped(4).toInt(&ok);
+        if (!ok)
+            continue;
+        const Entry *entry = find(id);
+        if (!entry || entry->image.isEmpty())
+            images.remove(name);
+    }
 }
 
 QJsonObject ChatStore::add(QJsonObject message, const QByteArray &image)

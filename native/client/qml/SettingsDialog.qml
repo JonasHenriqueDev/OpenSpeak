@@ -458,7 +458,7 @@ Popup {
                             spacing: 2
                             Label {
                                 Layout.fillWidth: true
-                                text: displayNameField.text.trim() || profileContent.profile.nickname || ""
+                                textFormat: Text.PlainText; text: displayNameField.text.trim() || profileContent.profile.nickname || ""
                                 color: profileContent.pickedColor.length === 7 ? profileContent.pickedColor : Theme.text
                                 font.pixelSize: 16
                                 font.weight: Font.DemiBold
@@ -565,7 +565,12 @@ Popup {
                 visible: profileContent.available && profileContent.claimed
                 Layout.fillWidth: true
                 maximumLength: 32
-                text: profileContent.profile.displayName || ""
+                // Uma atualização da sala não apaga o que está sendo digitado.
+                readonly property string saved: profileContent.profile.displayName || ""
+                property string shown: ""
+                function sync() { if (text === shown) text = saved; shown = saved }
+                onSavedChanged: sync()
+                Component.onCompleted: sync()
                 placeholderText: profileContent.profile.nickname || ""
             }
             Label {
@@ -621,7 +626,11 @@ Popup {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 72
                 wrapMode: TextEdit.Wrap
-                text: profileContent.profile.description || ""
+                readonly property string saved: profileContent.profile.description || ""
+                property string shown: ""
+                function sync() { if (text === shown) text = saved; shown = saved }
+                onSavedChanged: sync()
+                Component.onCompleted: sync()
                 onTextChanged: if (length > 190) remove(190, length)
             }
             Button {

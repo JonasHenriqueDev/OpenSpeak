@@ -53,6 +53,7 @@ inline EncoderTuning encoderTuning(const QString &name, EncoderTier tier)
         t.options = {{"usage", "ultralowlatency"},
                      {"quality", quality ? "balanced" : "speed"},
                      {"rc", "cbr"},
+                     {"forced_idr", "1"}, // sem isto o pedido de keyframe vira um I comum, sem SPS
                      {"profile", "constrained_baseline"}};
         if (quality)
             t.optional = {{"vbaq", "1"}};

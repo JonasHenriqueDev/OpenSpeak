@@ -112,6 +112,7 @@ private:
         Clock::time_point srAt;
         std::weak_ptr<rtc::Track> ingest;
         bool keyFramePending = false;
+        bool sendsSps = false; // já mandou SPS: keyframe só começa nele
         Clock::time_point lastKeyFrameRequest;
     };
     /// Numeração de saída (seq/timestamp) contínua.

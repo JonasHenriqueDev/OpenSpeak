@@ -167,8 +167,12 @@ bool VideoSource::open(const SourceDescriptor &desc, int targetFps)
             connect(m_grabber.get(), &WindowGrabber::methodChanged, this, [this](const QString &m) { m_captureMethod = m; });
             connect(m_grabber.get(), &WindowGrabber::fallbackRequested, this, [this, screen = QPointer<QScreen>(screens[idx])] {
                 m_grabber.reset();
-                if (screen)
+                if (screen) {
                     startScreenCapture(screen);
+                } else { // monitor desconectado
+                    emit errorOccurred(QStringLiteral("window_closed"));
+                    emit ended();
+                }
             });
             m_captureMethod = QStringLiteral("Duplicação de tela (DXGI)");
             m_grabber->start();
@@ -222,11 +226,23 @@ bool VideoSource::open(const SourceDescriptor &desc, int targetFps)
             m_camera->setCameraFormat(best);
         m_session.setCamera(m_camera.get());
         m_captureMethod = QStringLiteral("Câmera");
-        connect(m_camera.get(), &QCamera::errorOccurred, this, [this](auto, const QString &e) { emit errorOccurred(e); });
+        connect(m_camera.get(), &QCamera::errorOccurred, this, [this](auto, const QString &e) {
+            emit errorOccurred(e);
+            emit ended(); // câmera desconectada ou em uso
+        });
         m_camera->start();
     }
     m_active = true;
     return true;
+}
+
+void VideoSource::setTargetFps(int fps)
+{
+    m_fps = std::max(1, fps);
+    if (m_grabber)
+        m_grabber->setFps(m_fps);
+    if (m_desc.testPattern && m_testTimer.isActive())
+        m_testTimer.setInterval(1000 / m_fps);
 }
 
 void VideoSource::startBorderlessWindowCapture()

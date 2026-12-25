@@ -42,6 +42,7 @@ private:
     void save() const;
     void writeImage(int id, const QByteArray &image) const;
     void dropImage(Entry &entry);
+    void removeOrphanImages() const;
     QString imagePath(int id) const;
 
     QString m_dir;

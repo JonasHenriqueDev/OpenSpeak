@@ -43,6 +43,7 @@ public:
     bool markImageLoading(int id);
     void setImage(int id, const QString &dataUrl);
     void setImageExpired(int id);
+    void retryImage(int id); // volta a poder ser pedida
     /// Mensagem editada ou fixada/desafixada.
     void update(const QJsonObject &message);
     void remove(int id);

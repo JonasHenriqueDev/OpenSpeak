@@ -69,7 +69,7 @@ Popup {
         Label {
             objectName: "profileCardName"
             Layout.fillWidth: true
-            text: (root.person.name || "") + (root.person.me ? " (" + I18n.t("app.you") + ")" : "")
+            textFormat: Text.PlainText; text: (root.person.name || "") + (root.person.me ? " (" + I18n.t("app.you") + ")" : "")
             color: root.person.color || Theme.text
             font.pixelSize: 18
             font.weight: Font.Bold
@@ -78,7 +78,7 @@ Popup {
         Label {
             Layout.fillWidth: true
             visible: root.person.name !== root.person.nickname
-            text: "@" + (root.person.nickname || "")
+            textFormat: Text.PlainText; text: "@" + (root.person.nickname || "")
             color: Theme.textDim
             elide: Text.ElideRight
         }
@@ -99,6 +99,7 @@ Popup {
         Label {
             Layout.fillWidth: true
             visible: !!root.person.description
+            textFormat: Text.PlainText
             text: root.person.description || ""
             color: Theme.text
             wrapMode: Text.Wrap

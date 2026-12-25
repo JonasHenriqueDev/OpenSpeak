@@ -86,6 +86,7 @@ ScreenshareManager::ScreenshareManager(ConnectionHandler *handler, Settings *set
             disposeInbound(*it);
             m_inbound.erase(it);
         }
+        m_earlySignals.remove(id);
         notifyChanged();
     });
     connect(m_handler, &ConnectionHandler::disconnected, this, [this] {
@@ -97,8 +98,12 @@ ScreenshareManager::ScreenshareManager(ConnectionHandler *handler, Settings *set
         for (InboundView &v : m_inbound)
             disposeInbound(v);
         m_inbound.clear();
+        m_earlySignals.clear();
+        m_deferred.clear();
+        closePreview();
         notifyChanged();
     });
+    connect(m_handler, &ConnectionHandler::capabilitiesChanged, this, &ScreenshareManager::sendDeferred);
     m_statsTimer.setInterval(1000);
     connect(&m_statsTimer, &QTimer::timeout, this, &ScreenshareManager::collectStats);
     m_statsTimer.start();
@@ -316,6 +321,8 @@ void ScreenshareManager::configureEncoder(OwnStream &own)
     ec.bitrate = own.config.bitrate;
     ec.screenContent = own.config.type != StreamType::Camera;
     own.encoder->setConfig(ec);
+    if (own.source)
+        own.source->setTargetFps(own.config.fps);
     if (own.encoderLow)
         own.encoderLow->setConfig(lowLayerConfig(own.config.width, own.config.height, own.config.fps, own.config.bitrate,
                                                  ec.screenContent));
@@ -324,8 +331,9 @@ void ScreenshareManager::configureEncoder(OwnStream &own)
 void ScreenshareManager::startMedia(OwnStream &own)
 {
     OwnStream *p = &own;
+    own.source->setTargetFps(own.config.fps);
     // Vídeo: UMA codificação, distribuída para todos os espectadores.
-    own.encoder = std::make_unique<VideoEncoder>();
+    own.encoder = std::make_shared<VideoEncoder>();
     VideoEncoderConfig ec;
     ec.maxWidth = own.config.width;
     ec.maxHeight = own.config.height;
@@ -341,7 +349,7 @@ void ScreenshareManager::startMedia(OwnStream &own)
     // não aguenta a alta (ou pediu a baixa). Servidores antigos não sabem
     // separar as camadas, por isso só com a capacidade anunciada.
     if (own.sfu() && m_handler->hasSimulcast() && simulcast::worthIt(own.config.bitrate, own.config.height)) {
-        own.encoderLow = std::make_unique<VideoEncoder>();
+        own.encoderLow = std::make_shared<VideoEncoder>();
         own.encoderLow->start(lowLayerConfig(own.config.width, own.config.height, own.config.fps, own.config.bitrate,
                                              ec.screenContent),
                               [p](const EncodedVideoFrame &frame) {
@@ -352,7 +360,12 @@ void ScreenshareManager::startMedia(OwnStream &own)
     }
     connect(own.source.get(), &VideoSource::frameAvailable, this, [p](const QVideoFrame &f) { p->pushFrame(f); });
     const QString id = own.id;
-    connect(own.source.get(), &VideoSource::ended, this, [this, id] { stopStream(id); });
+    // Na fila: parar aqui destruiria a fonte no meio do próprio sinal dela.
+    connect(own.source.get(), &VideoSource::ended, this, [this, id, source = own.source.get()] {
+        const auto it = m_own.find(id);
+        if (it != m_own.end() && it->second->source.get() == source)
+            stopStream(id);
+    }, Qt::QueuedConnection);
 
     // Áudio do stream (sistema / processo da janela / microfone).
     if (!own.config.audio)
@@ -531,7 +544,12 @@ void ScreenshareManager::changeSource(const QString &id)
     if (own.encoderLow)
         own.encoderLow->requestKeyFrame();
     connect(own.source.get(), &VideoSource::frameAvailable, this, [p](const QVideoFrame &f) { p->pushFrame(f); });
-    connect(own.source.get(), &VideoSource::ended, this, [this, id] { stopStream(id); });
+    // Na fila: parar aqui destruiria a fonte no meio do próprio sinal dela.
+    connect(own.source.get(), &VideoSource::ended, this, [this, id, source = own.source.get()] {
+        const auto it = m_own.find(id);
+        if (it != m_own.end() && it->second->source.get() == source)
+            stopStream(id);
+    }, Qt::QueuedConnection);
     startAudioFor(own); // o áudio acompanha a nova fonte
     m_conn->sendCommand(QStringLiteral("updatestream"), {{"streamIdentifier", id}, {"type", int(own.config.type)}, {"app", own.config.app}});
     notifyChanged();
@@ -542,7 +560,7 @@ void ScreenshareManager::stopStream(const QString &id)
     if (!m_own.count(id))
         return;
     disposeOwn(id);
-    m_conn->sendCommand(QStringLiteral("stopstream"), {{"streamIdentifier", id}});
+    sendOrDefer(QStringLiteral("stopstream"), {{"streamIdentifier", id}});
 }
 
 void ScreenshareManager::stopAllStreams()
@@ -815,7 +833,26 @@ void ScreenshareManager::leaveStream(const QString &id)
     m_inbound.erase(it);
     notifyChanged();
     if (wasActive && m_handler->stream(id))
-        m_conn->sendCommand(QStringLiteral("removeclientfromstream"), {{"streamIdentifier", id}});
+        sendOrDefer(QStringLiteral("removeclientfromstream"), {{"streamIdentifier", id}});
+}
+
+void ScreenshareManager::sendOrDefer(const QString &cmd, const QJsonObject &args)
+{
+    m_conn->sendCommand(cmd, args, [this, cmd, args](const CommandResult &r) {
+        // Caiu a conexão: a sessão é retomada com o stream ainda no servidor. Repete ao voltar.
+        if (r.returnCode == QLatin1String("disconnected") && m_handler->isConnected())
+            m_deferred.append({cmd, args});
+    });
+}
+
+void ScreenshareManager::sendDeferred()
+{
+    if (!m_handler->isConnected() || !m_conn->isConnected())
+        return;
+    const auto deferred = std::exchange(m_deferred, {});
+    for (const auto &[cmd, args] : deferred)
+        if (m_handler->stream(args.value("streamIdentifier").toString()))
+            sendOrDefer(cmd, args);
 }
 
 void ScreenshareManager::dismiss(const QString &id)
@@ -977,16 +1014,18 @@ SessionOutbound *ScreenshareManager::addOutbound(OwnStream &own, int peerClid, c
 {
     const QString id = own.id;
     const bool relay = peerClid == RelayClid;
-    VideoEncoder *encoder = own.encoder.get();
+    // Os pedidos de keyframe chegam nas threads da libdatachannel e podem cruzar com o fim do
+    // stream: a referência fraca impede usar um encoder já destruído.
+    const std::weak_ptr<VideoEncoder> encoder = own.encoder;
     auto *session = new SessionOutbound(
         id, peerClid, m_handler->iceServers(), codecs,
         [this, id, peerClid](const QJsonObject &payload) {
             m_conn->sendCommand(QStringLiteral("streamsignaling"), {{"streamIdentifier", id}, {"clid", peerClid}, {"payload", payload}});
         },
-        [encoder] { encoder->requestKeyFrame(); }, this);
+        [encoder] { if (const auto e = encoder.lock()) e->requestKeyFrame(); }, this);
     if (relay && own.encoderLow) {
-        VideoEncoder *low = own.encoderLow.get();
-        session->enableLowLayer([low] { low->requestKeyFrame(); });
+        const std::weak_ptr<VideoEncoder> low = own.encoderLow;
+        session->enableLowLayer([low] { if (const auto e = low.lock()) e->requestKeyFrame(); });
     }
     // A sessão com o servidor (SFU) segue a rota normal, nunca a da tailnet.
     if (!relay && (m_handler->cloudMode() || (!m_handler->meshMode() && QUrl(m_settings->serverUrl()).host().endsWith(QLatin1String(".ts.net")))) && m_handler->directory())
@@ -1152,7 +1191,11 @@ void ScreenshareManager::onSignaling(const QJsonObject &a)
         return;
     }
     // A oferta chegou antes da resposta de entrada: guarda.
-    m_earlySignals[id].append(payload);
+    if (view == m_inbound.end())
+        return; // saiu do stream: não há entrada pendente
+    auto &early = m_earlySignals[id];
+    if (early.size() < 64)
+        early.append(payload);
 }
 
 void ScreenshareManager::setQualityPreference(const QString &id, const QString &preference)

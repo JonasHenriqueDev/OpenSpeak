@@ -10,6 +10,9 @@ ScrollView {
     property int viewerClid: 0
     property string tab: "video"
     property var data_: Screenshare.stats(streamId, viewerClid)
+    // A atribuição do onStatsChanged desfaz o vínculo: troca de stream ou espectador atualiza aqui.
+    onStreamIdChanged: data_ = Screenshare.stats(streamId, viewerClid)
+    onViewerClidChanged: data_ = Screenshare.stats(streamId, viewerClid)
     contentWidth: availableWidth
     clip: true
 

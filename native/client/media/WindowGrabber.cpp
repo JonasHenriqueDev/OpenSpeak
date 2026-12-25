@@ -313,6 +313,7 @@ struct WindowGrabber::Impl {
     HWND hwnd;
     HMONITOR monitor = nullptr; // captura do monitor inteiro (hwnd nulo)
     int failedTicks = 0;        // só no modo monitor, antes do primeiro quadro
+    int goneTicks = 0;          // idem: o monitor deixou de existir
     int fps;
     Dib out;   // quadro final (área visível da janela)
     Dib print; // destino do PrintWindow (inclui as bordas invisíveis de redimensionamento)
@@ -517,6 +518,17 @@ void WindowGrabber::start()
     });
 }
 
+void WindowGrabber::setFps(int fps)
+{
+    fps = std::max(1, fps);
+    if (m_fps.exchange(fps) == fps || !m_context)
+        return;
+    QMetaObject::invokeMethod(m_context, [this, fps] {
+        if (m_timer)
+            m_timer->setInterval(1000 / fps);
+    });
+}
+
 void WindowGrabber::stop()
 {
     if (!m_context)
@@ -602,6 +614,16 @@ void WindowGrabber::tickMonitor()
     Impl &d = *m_impl;
     MONITORINFO info{sizeof(info)};
     bool ok = GetMonitorInfoW(d.monitor, &info);
+    // Monitor desligado do cabo ou tela rearranjada: o HMONITOR não volta. Sem isto a
+    // transmissão ficaria no último quadro para sempre.
+    d.goneTicks = ok ? 0 : d.goneTicks + 1;
+    if (d.goneTicks >= 3 * m_fps) {
+        d.closed = true;
+        m_timer->stop();
+        qInfo() << "WindowGrabber: o monitor não existe mais";
+        emit fallbackRequested();
+        return;
+    }
     const RECT b = info.rcMonitor;
     ok = ok && d.out.ensure(b.right - b.left, b.bottom - b.top) && d.ensureDuplication(d.monitor) && d.grabDuplication(b);
     if (!ok) {

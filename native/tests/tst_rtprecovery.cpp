@@ -107,6 +107,23 @@ class TestRtpRecovery : public QObject {
     Q_OBJECT
 
 private slots:
+    // RTT acima do intervalo de reenvio: todo pacote volta com 2+ pedidos e a estimativa sobe mesmo assim.
+    void retryIntervalGrowsWithHighRtt()
+    {
+        Harness h;
+        Stream enc(100);
+        h.push(enc.key());
+        const auto before = h.buffer.retryInterval();
+        for (int i = 0; i < 12; ++i) {
+            const auto d = enc.delta();
+            h.push(d[1]); // d[0] se perdeu
+            for (int ms = 0; ms < 110; ms += 5)
+                h.advance(std::chrono::milliseconds(5));
+            h.push(d[0]);
+        }
+        QVERIFY(h.buffer.retryInterval() > before);
+    }
+
     void inOrderPassesCompleteFrames()
     {
         Harness h;

@@ -391,7 +391,7 @@ Rectangle {
                             model: hiddenButton.hiddenHere
                             delegate: MenuItem {
                                 required property var modelData
-                                text: I18n.t("video.stream.show_stream") + ": " + modelData.name
+                                text: I18n.t("video.stream.show_stream") + ": " + modelData.name.replace(/</g, "‹") // sem HTML no menu
                                 onTriggered: Settings.showStream(modelData.streamIdentifier)
                             }
                         }

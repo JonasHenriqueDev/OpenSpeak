@@ -118,6 +118,8 @@ private:
     int m_appliedBitrate = 0;
     qint64 m_lastReopenUs = 0;
     qint64 m_frameIndex = 0;
+    static constexpr int MaxSendFailures = 10; // quadros seguidos recusados até reabrir
+    int m_sendFailures = 0;
 
     // estatísticas
     VideoEncoderStats m_stats;

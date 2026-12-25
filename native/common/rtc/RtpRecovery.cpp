@@ -174,6 +174,10 @@ void RtpRecoveryBuffer::push(rtc::message_ptr packet, Clock::time_point now, rtc
         if (it->second.nacks == 1) { // amostra sem ambiguidade de RTT
             const auto sample = std::clamp<Clock::duration>(now - it->second.lastNack, 5ms, 1000ms);
             m_srtt = (m_srtt * 7 + sample) / 8;
+        } else if (const auto sample = std::min<Clock::duration>(now - it->second.detected, 1000ms); sample > m_srtt) {
+            // Com RTT maior que o intervalo de reenvio todo pacote volta com 2+ pedidos: sem esta
+            // amostra (limite superior) a estimativa nunca subiria e o prazo venceria sempre.
+            m_srtt = (m_srtt * 7 + sample) / 8;
         }
         m_missing.erase(it);
         m_stats.recoveredPackets++;

@@ -212,6 +212,11 @@ Rectangle {
                 readonly property bool atEnd: contentHeight <= height || contentY + height >= contentHeight + originY - 48
                 onMovementEnded: root.stickToEnd = atEnd
                 onCountChanged: if (root.stickToEnd) Qt.callLater(list.positionViewAtEnd)
+                Connections {
+                    // No teto de 200 a mais antiga sai junto e o count não muda.
+                    target: Server.chat
+                    function onRowsInserted() { if (root.stickToEnd) Qt.callLater(list.positionViewAtEnd) }
+                }
                 onHeightChanged: if (root.stickToEnd) Qt.callLater(list.positionViewAtEnd)
                 Component.onCompleted: Qt.callLater(list.positionViewAtEnd)
 
@@ -269,7 +274,13 @@ Rectangle {
                     required property string pinnedBy
 
                     // Quem ainda está na sala aparece com a foto e a cor atuais.
-                    readonly property var person: { Server.ownChannel; return Server.clientCard(row.clid) }
+                    // O clid é reaproveitado: só vale se ainda for a mesma pessoa.
+                    readonly property var person: {
+                        Server.ownChannel
+                        const card = Server.clientCard(row.clid)
+                        const same = card.uid === row.uid && (card.nickname || "").toLowerCase() === row.nickname.toLowerCase()
+                        return same ? card : ({})
+                    }
                     readonly property string shownName: person.name || row.name
                     readonly property string shownColor: person.clid ? (person.color || "") : row.nameColor
                     readonly property bool mine: root.isMine(row.uid, row.nickname)
@@ -417,7 +428,7 @@ Rectangle {
                                     spacing: 8
                                     Label {
                                         objectName: "chatAuthor"
-                                        text: row.shownName
+                                        textFormat: Text.PlainText; text: row.shownName
                                         color: row.shownColor || Theme.text
                                         font.pixelSize: 15
                                         font.weight: Font.DemiBold
@@ -853,7 +864,7 @@ Rectangle {
                             Layout.fillWidth: true
                             spacing: 6
                             Label {
-                                text: pinRow.modelData.name || ""
+                                textFormat: Text.PlainText; text: pinRow.modelData.name || ""
                                 color: pinRow.modelData.color || Theme.text
                                 font.weight: Font.DemiBold
                                 elide: Text.ElideRight
@@ -881,7 +892,7 @@ Rectangle {
                         Label {
                             visible: !!pinRow.modelData.text
                             Layout.fillWidth: true
-                            text: pinRow.modelData.text || ""
+                            textFormat: Text.PlainText; text: pinRow.modelData.text || ""
                             color: Theme.text
                             wrapMode: Text.Wrap
                             maximumLineCount: 4

@@ -37,7 +37,7 @@ import {
   renderAnswer, renderBuild, renderCounterReasons, renderBuildId, renderCode, renderCounterItems, renderCounters, renderHero, renderInfo, renderItem,
   renderNotes, renderRanking, selectedBuild, withoutAnnotations,
 } from './dlview.js';
-import { LINK_NETWORKS, XMediaChecker, chooseLinkAction, linkSettings, linksApplyTo, rewriteLinks, webhookName, xStatusIds } from './xlinks.js';
+import { LINK_NETWORKS, TikTokHostChecker, XMediaChecker, chooseLinkAction, linkSettings, linksApplyTo, rewriteLinks, tiktokPaths, webhookName, xStatusIds } from './xlinks.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_FILE = path.resolve(process.env.OPENSPEAK_BOT_CONFIG ?? path.join(ROOT, 'config.json'));
@@ -202,6 +202,7 @@ class LiveBot {
     // Uma resposta por mensagem e prévia tirada mesmo quando chega depois (src/linkguard.js).
     this.linkGuard = new LinkGuard();
     this.xMedia = new XMediaChecker(); // posts do X: só os com vídeo vão para o fxtwitter
+    this.tiktok = new TikTokHostChecker(); // qual serviço de TikTok está entregando o vídeo
     this.dl = new DeadlockData({ log }); // dados de Deadlock (deadlock-api.com), com cache
     // ia-gateway (rodízio de IA compartilhado): só para perguntas livres que o bot não entende sozinho.
     const gw = baseConfig.iaGateway ?? {};
@@ -600,7 +601,16 @@ class LiveBot {
         if (infos[i]?.index) videoIndex.set(id, infos[i].index);
       });
     }
-    const { content, links } = rewriteLinks(message.content, settings, { keepX, videoIndex });
+    // Vídeos do TikTok: o serviço que estiver entregando o vídeo agora.
+    const tiktokHost = new Map();
+    if (settings.networks.tiktok) {
+      await Promise.all(tiktokPaths(message.content).slice(0, 5).map(async path => {
+        const host = await this.tiktok.host(path);
+        if (host) tiktokHost.set(path, host);
+        else log(`links: nenhum serviço entregou o vídeo do TikTok ${path}`);
+      }));
+    }
+    const { content, links } = rewriteLinks(message.content, settings, { keepX, videoIndex, tiktokHost });
     return links.length ? { settings, content, links } : null;
   }
 

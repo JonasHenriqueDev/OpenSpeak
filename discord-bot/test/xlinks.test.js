@@ -59,14 +59,14 @@ test('nome do webhook aceito pelo Discord', () => {
   assert.doesNotMatch(webhookName('clyde'), /clyde/i);
 });
 
-test('TikTok vira kktiktok.com (vídeo e link curto) ou tnktok.com (álbum de fotos) e Instagram vira kkinstagram.com (reel, post)', async () => {
+test('TikTok vira tnktok.com sem serviço confirmado e Instagram vira kkinstagram.com (reel, post)', async () => {
   const { rewriteLinks, linkSettings } = await import('../src/xlinks.js');
   const s = linkSettings({});
   const cases = [
-    ['https://www.tiktok.com/@fulano/video/7312345678901234567?is_from_webapp=1&sender_device=pc', 'https://kktiktok.com/@fulano/video/7312345678901234567'],
-    ['https://vm.tiktok.com/ZMabc123/', 'https://kktiktok.com/t/ZMabc123/'],
-    ['https://vt.tiktok.com/ZSxyz/', 'https://kktiktok.com/t/ZSxyz/'],
-    ['https://www.tiktok.com/t/ZT8abc/', 'https://kktiktok.com/t/ZT8abc/'],
+    ['https://www.tiktok.com/@fulano/video/7312345678901234567?is_from_webapp=1&sender_device=pc', 'https://tnktok.com/@fulano/video/7312345678901234567'],
+    ['https://vm.tiktok.com/ZMabc123/', 'https://tnktok.com/t/ZMabc123/'],
+    ['https://vt.tiktok.com/ZSxyz/', 'https://tnktok.com/t/ZSxyz/'],
+    ['https://www.tiktok.com/t/ZT8abc/', 'https://tnktok.com/t/ZT8abc/'],
     ['(https://www.tiktok.com/@a.b/photo/123).', '(https://tnktok.com/@a.b/photo/123).'],
     ['https://www.instagram.com/reel/DQabc-12_x/?igsh=MWQ1ZGUxMzBkMA==', 'https://kkinstagram.com/reel/DQabc-12_x/'],
     ['https://instagram.com/p/Cxyz123/', 'https://kkinstagram.com/p/Cxyz123/'],
@@ -156,4 +156,49 @@ test('post do X que começa por foto aponta direto para o vídeo', async () => {
   assert.equal(await checker.videoIndex('1'), 2);
   assert.equal(calls, 1, 'uma consulta só');
   assert.equal(await checker.videoIndex('9'), 0);
+});
+
+test('TikTok usa o serviço confirmado, menos em álbum de fotos', async () => {
+  const { rewriteLinks, tiktokPaths } = await import('../src/xlinks.js');
+  const text = 'https://vt.tiktok.com/ZSa/ https://www.tiktok.com/@a/video/1?x=1 https://www.tiktok.com/@a/photo/2 https://tiktok.com/@a <https://vt.tiktok.com/ZSb/>';
+  assert.deepEqual(tiktokPaths(text), ['t/ZSa/', '@a/video/1']);
+  const tiktokHost = new Map([['t/ZSa/', 'kktiktok.com'], ['@a/photo/2', 'kktiktok.com']]);
+  assert.deepEqual(rewriteLinks(text, linkSettings({}), { tiktokHost }).links,
+    ['https://kktiktok.com/t/ZSa/', 'https://tnktok.com/@a/video/1', 'https://tnktok.com/@a/photo/2']);
+});
+
+test('TikTokHostChecker escolhe quem entrega vídeo de verdade', async () => {
+  const { TikTokHostChecker } = await import('../src/xlinks.js');
+  const page = () => new Response('<meta property="og:video" content="https://cdn.test/v.mp4?a=1&amp;b=2"/>', { headers: { 'content-type': 'text/html' } });
+  const video = size => () => new Response(new Uint8Array(size), { headers: { 'content-type': 'video/mp4' } });
+  const down = () => new Response('erro', { status: 504, headers: { 'content-type': 'text/html' } });
+  const make = (kk, tnk, mp4, extra = {}) => {
+    const urls = [];
+    const checker = new TikTokHostChecker({ ...extra, fetch: async url => {
+      urls.push(url);
+      return (url.includes('kktiktok') ? kk : url.includes('tnktok') ? tnk : mp4)();
+    } });
+    return { checker, urls };
+  };
+  // kktiktok fora do ar: tnktok, conferindo o MP4 da página.
+  const a = make(down, page, video(9000));
+  assert.equal(await a.checker.host('t/A/'), 'tnktok.com');
+  assert.ok(a.urls.includes('https://cdn.test/v.mp4?a=1&b=2'));
+  const before = a.urls.length;
+  await a.checker.host('t/A/');
+  assert.equal(a.urls.length, before, 'cache');
+  // tnktok com vídeo vazio de 20 bytes: kktiktok, que entrega o MP4 direto.
+  assert.equal(await make(video(9000), page, video(20)).checker.host('t/B/'), 'kktiktok.com');
+  // Nenhum funciona: null, e tenta de novo na próxima.
+  const c = make(down, () => { throw new Error('rede'); }, down);
+  assert.equal(await c.checker.host('t/C/'), null);
+  await c.checker.host('t/C/');
+  assert.equal(c.urls.length, 4);
+  // Acerto vencido é conferido de novo.
+  let now = 0;
+  const d = make(video(9000), down, down, { now: () => now, ttlMs: 100 });
+  await d.checker.host('t/D/');
+  now = 200;
+  await d.checker.host('t/D/');
+  assert.equal(d.urls.length, 4);
 });

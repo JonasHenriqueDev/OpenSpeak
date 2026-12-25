@@ -3,7 +3,10 @@
 #include <QAbstractVideoBuffer>
 #include <QDebug>
 #include <QScreen>
+#include <QThread>
 #include <QTimer>
+
+#include <atomic>
 
 #include <windows.h>
 #include <d3d11.h>
@@ -26,6 +29,7 @@ namespace {
 
 constexpr UINT kPrintWindowFullContent = 0x2; // PW_RENDERFULLCONTENT (Windows 8.1+)
 constexpr ULONGLONG kOcclusionIntervalMs = 250;
+constexpr int kStopWaitMs = 250; // uma captura normal termina bem antes
 
 RECT frameBounds(HWND hwnd)
 {
@@ -189,8 +193,9 @@ class DesktopDuplication {
 public:
     static std::shared_ptr<DesktopDuplication> forMonitor(HMONITOR monitor)
     {
-        static std::mutex mutex;
-        static std::map<HMONITOR, std::weak_ptr<DesktopDuplication>> all;
+        // Nunca destruídos: uma captura presa pode sobreviver ao fim do main().
+        static auto &mutex = *new std::mutex;
+        static auto &all = *new std::map<HMONITOR, std::weak_ptr<DesktopDuplication>>;
         std::lock_guard lock(mutex);
         auto shared = all[monitor].lock();
         if (!shared) {
@@ -476,11 +481,53 @@ struct WindowGrabber::Impl {
     }
 };
 
+// O mutex garante que o WindowGrabber não some no meio de um emit. Nunca fica preso
+// durante a captura, só durante o emit.
+struct WindowGrabber::Link {
+    std::mutex mutex;
+    WindowGrabber *owner;
+    std::atomic<int> fps{30}; // pedido pelo setFps; o Worker acompanha
+};
+
+// Vive na thread de captura e não toca no WindowGrabber fora do Link.
+class WindowGrabber::Worker : public QObject {
+public:
+    Worker(std::unique_ptr<Impl> impl, std::shared_ptr<Link> link, int fps)
+        : m_impl(std::move(impl)), m_link(std::move(link)), m_fps(fps) {}
+
+    void begin()
+    {
+        // Coordenadas em pixels físicos em qualquer monitor, independente da escala.
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        m_timer = new QTimer(this);
+        m_timer->setTimerType(Qt::PreciseTimer);
+        connect(m_timer, &QTimer::timeout, this, [this] { tick(); });
+        m_timer->start(1000 / m_fps);
+        tick(); // primeiro quadro imediato (miniaturas)
+    }
+
+private:
+    void tick();
+    void tickMonitor();
+
+    template <typename Signal, typename... Args>
+    void send(Signal signal, const Args &...args)
+    {
+        std::lock_guard lock(m_link->mutex);
+        if (m_link->owner)
+            emit (m_link->owner->*signal)(args...);
+    }
+
+    std::unique_ptr<Impl> m_impl;
+    std::shared_ptr<Link> m_link;
+    QTimer *m_timer = nullptr;
+    int m_fps;
+};
+
 WindowGrabber::WindowGrabber(quintptr hwnd, int targetFps, QObject *parent)
     : QObject(parent), m_impl(std::make_unique<Impl>(reinterpret_cast<HWND>(hwnd), std::max(1, targetFps))),
       m_fps(std::max(1, targetFps))
 {
-    m_thread.setObjectName(QStringLiteral("WindowGrabber"));
 }
 
 WindowGrabber::~WindowGrabber() { stop(); }
@@ -502,53 +549,51 @@ quintptr WindowGrabber::monitorForScreen(const QScreen *screen)
 
 void WindowGrabber::start()
 {
-    if (m_context || !m_impl)
+    if (m_thread || !m_impl)
         return;
-    m_context = new QObject;
-    m_context->moveToThread(&m_thread);
-    m_thread.start();
-    QMetaObject::invokeMethod(m_context, [this] {
-        // Coordenadas em pixels físicos em qualquer monitor, independente da escala.
-        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        m_timer = new QTimer(m_context);
-        m_timer->setTimerType(Qt::PreciseTimer);
-        connect(m_timer, &QTimer::timeout, m_context, [this] { tick(); });
-        m_timer->start(1000 / m_fps);
-        tick(); // primeiro quadro imediato (miniaturas)
-    });
+    m_link = std::make_shared<Link>();
+    m_link->owner = this;
+    m_link->fps = m_fps;
+    auto *worker = new Worker(std::move(m_impl), m_link, m_fps);
+    m_thread = new QThread;
+    m_thread->setObjectName(QStringLiteral("WindowGrabber"));
+    worker->moveToThread(m_thread);
+    connect(m_thread, &QThread::started, worker, [worker] { worker->begin(); });
+    connect(m_thread, &QThread::finished, worker, &QObject::deleteLater); // libera D3D/GDI na própria thread
+    connect(m_thread, &QThread::finished, m_thread, &QObject::deleteLater);
+    m_thread->start();
 }
 
 void WindowGrabber::setFps(int fps)
 {
-    fps = std::max(1, fps);
-    if (m_fps.exchange(fps) == fps || !m_context)
-        return;
-    QMetaObject::invokeMethod(m_context, [this, fps] {
-        if (m_timer)
-            m_timer->setInterval(1000 / fps);
-    });
+    m_fps = std::max(1, fps);
+    if (m_link)
+        m_link->fps = m_fps;
 }
 
 void WindowGrabber::stop()
 {
-    if (!m_context)
+    if (!m_thread)
         return;
-    QMetaObject::invokeMethod(m_context, [this] {
-        delete m_timer;
-        m_timer = nullptr;
-        m_impl.reset(); // libera D3D/GDI na própria thread
-    }, Qt::BlockingQueuedConnection);
-    m_thread.quit();
-    m_thread.wait();
-    delete m_context;
-    m_context = nullptr;
+    {
+        std::lock_guard lock(m_link->mutex);
+        m_link->owner = nullptr;
+    }
+    m_thread->quit();
+    if (!m_thread->wait(kStopWaitMs))
+        qInfo() << "WindowGrabber: a janela capturada não responde; a captura termina sozinha quando ela responder";
+    m_thread = nullptr;
 }
 
-void WindowGrabber::tick()
+void WindowGrabber::Worker::tick()
 {
     Impl &d = *m_impl;
     if (d.closed)
         return;
+    if (const int fps = m_link->fps; fps != m_fps) {
+        m_fps = fps;
+        m_timer->setInterval(1000 / fps);
+    }
     if (d.monitor) {
         tickMonitor();
         return;
@@ -556,17 +601,17 @@ void WindowGrabber::tick()
     if (!IsWindow(d.hwnd)) {
         d.closed = true;
         m_timer->stop();
-        emit windowClosed();
+        send(&WindowGrabber::windowClosed);
         return;
     }
     if (IsIconic(d.hwnd)) {
         // Minimizada: mantém o modo e reenvia o último quadro para a transmissão não parar.
         if (d.lastMethod != Impl::Method::Paused) {
             d.lastMethod = Impl::Method::Paused;
-            emit methodChanged(QStringLiteral("Pausada (janela minimizada)"));
+            send(&WindowGrabber::methodChanged, QStringLiteral("Pausada (janela minimizada)"));
         }
         if (d.lastFrame.isValid())
-            emit frameReady(d.lastFrame);
+            send(&WindowGrabber::frameReady, d.lastFrame);
         return;
     }
 
@@ -601,15 +646,15 @@ void WindowGrabber::tick()
         const QString name = method == Impl::Method::Duplication ? QStringLiteral("Duplicação de tela (DXGI)")
                                                                  : QStringLiteral("PrintWindow");
         qInfo() << "WindowGrabber:" << name;
-        emit methodChanged(name);
+        send(&WindowGrabber::methodChanged, name);
     }
     d.drawCursor(b, method == Impl::Method::Duplication);
     d.lastFrame = d.toFrame();
     if (d.lastFrame.isValid())
-        emit frameReady(d.lastFrame);
+        send(&WindowGrabber::frameReady, d.lastFrame);
 }
 
-void WindowGrabber::tickMonitor()
+void WindowGrabber::Worker::tickMonitor()
 {
     Impl &d = *m_impl;
     MONITORINFO info{sizeof(info)};
@@ -621,7 +666,7 @@ void WindowGrabber::tickMonitor()
         d.closed = true;
         m_timer->stop();
         qInfo() << "WindowGrabber: o monitor não existe mais";
-        emit fallbackRequested();
+        send(&WindowGrabber::fallbackRequested);
         return;
     }
     const RECT b = info.rcMonitor;
@@ -629,23 +674,23 @@ void WindowGrabber::tickMonitor()
     if (!ok) {
         // Perda passageira (UAC, tela bloqueada): segura o último quadro até recriar a duplicação.
         if (d.lastFrame.isValid()) {
-            emit frameReady(d.lastFrame);
+            send(&WindowGrabber::frameReady, d.lastFrame);
         } else if (++d.failedTicks >= 2 * m_fps) {
             d.closed = true;
             m_timer->stop();
             qInfo() << "WindowGrabber: duplicação do monitor sem quadro há 2 s; voltando para o QScreenCapture";
-            emit fallbackRequested();
+            send(&WindowGrabber::fallbackRequested);
         }
         return;
     }
     if (d.lastMethod != Impl::Method::Duplication) {
         d.lastMethod = Impl::Method::Duplication;
-        emit methodChanged(QStringLiteral("Duplicação de tela (DXGI)"));
+        send(&WindowGrabber::methodChanged, QStringLiteral("Duplicação de tela (DXGI)"));
     }
     d.drawCursor(b, true);
     d.lastFrame = d.toFrame();
     if (d.lastFrame.isValid())
-        emit frameReady(d.lastFrame);
+        send(&WindowGrabber::frameReady, d.lastFrame);
 }
 
 } // namespace openspeak

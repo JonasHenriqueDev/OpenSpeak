@@ -4,11 +4,15 @@
 #include <QPainter>
 #include <QRasterWindow>
 #include <QScreen>
+#include <QElapsedTimer>
 #include <QSignalSpy>
 #include <QTest>
 #include <QTimer>
 
 #include <windows.h>
+
+#include <future>
+#include <thread>
 
 using namespace openspeak;
 
@@ -40,6 +44,13 @@ QColor centerOfNextFrame(WindowGrabber &grabber)
 }
 
 bool similar(QColor a, QColor b) { return qAbs(a.red() - b.red()) < 16 && qAbs(a.green() - b.green()) < 16 && qAbs(a.blue() - b.blue()) < 16; }
+
+// Sem mouse (máquina do GitHub Actions) o Windows não mostra cursor, e não há o que capturar.
+bool cursorShowing()
+{
+    CURSORINFO ci{sizeof(ci)};
+    return GetCursorInfo(&ci) && (ci.flags & CURSOR_SHOWING) && ci.hCursor;
+}
 
 } // namespace
 
@@ -83,6 +94,8 @@ private slots:
     // QScreenCapture não inclui o cursor; a captura de monitor precisa desenhá-lo.
     void monitorCaptureIncludesCursor()
     {
+        if (!cursorShowing())
+            QSKIP("o Windows não está mostrando o cursor");
         SolidWindow target(QColor(220, 30, 30));
         target.setFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
         target.setGeometry(200, 200, 400, 300);
@@ -134,6 +147,8 @@ private slots:
     // Com um overlay de outra janela sob o cursor, a imagem da tela continua com o cursor.
     void windowCaptureKeepsCursorOverOverlay()
     {
+        if (!cursorShowing())
+            QSKIP("o Windows não está mostrando o cursor");
         SolidWindow target(QColor(220, 30, 30));
         target.setFlags(Qt::Window | Qt::FramelessWindowHint);
         target.setGeometry(200, 200, 400, 300);
@@ -205,6 +220,45 @@ private slots:
         QVERIFY2(similar(covered, QColor(220, 30, 30)), qPrintable(covered.name()));
 
         grabber.stop();
+    }
+
+    // Programa travado: o PrintWindow não volta, e parar a transmissão não pode congelar o app.
+    void stopDoesNotWaitForHungWindow()
+    {
+        std::promise<HWND> created;
+        std::promise<void> release;
+        std::thread hung([&created, released = release.get_future()] {
+            const HWND hwnd = CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"travada", WS_POPUP | WS_VISIBLE,
+                                              200, 200, 400, 300, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+            created.set_value(hwnd);
+            released.wait(); // não processa mensagens
+            DestroyWindow(hwnd);
+        });
+        const HWND hwnd = created.get_future().get();
+
+        // Coberta, para a captura usar o PrintWindow.
+        SolidWindow cover(QColor(20, 40, 220));
+        cover.setFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+        cover.setGeometry(150, 150, 500, 400);
+        cover.show();
+        const bool exposed = QTest::qWaitForWindowExposed(&cover);
+
+        WindowGrabber grabber(reinterpret_cast<quintptr>(hwnd), 30);
+        QSignalSpy frames(&grabber, &WindowGrabber::frameReady);
+        grabber.start();
+        QTest::qWait(500);
+        const qsizetype before = frames.size();
+        QElapsedTimer timer;
+        timer.start();
+        grabber.stop();
+        const qint64 elapsed = timer.elapsed();
+        qInfo() << "quadros antes de parar:" << before << " stop():" << elapsed << "ms";
+        release.set_value();
+        hung.join();
+        QTest::qWait(200); // a captura presa termina
+        QVERIFY(hwnd && exposed);
+        QVERIFY2(elapsed < 1000, qPrintable(QString::number(elapsed)));
+        QCOMPARE(frames.size(), before);
     }
 
     void capturesAtTargetFpsNotMonitorRate()

@@ -24,6 +24,7 @@ import { startWebhook } from './webhook.js';
 import { LinkGuard, SUPPRESS_RECHECK_MS } from './linkguard.js';
 import { PAGES, openButtonRow, renderPanel, renderUserLinks } from './panel.js';
 import { AnswerCache, questionWords } from './answercache.js';
+import { readState, writeState } from './state.js';
 import { HELP_TEXT, packCounterAnswer, unpackCounterAnswer, counterAnswerGateway, counterCandidates, counterReasonGateway, counterSearchQuery, findAbilityInText, openSearchQuery, searchGateway, isBeginnerQuestion, answerGateway, answerMessages, askGateway, findHeroInText, findItemInText, gatewayMessages, jsonAnswerGateway, officialContext, parseQuestion } from './ask.js';
 import {
   DOWNLOAD_URL, GitHubIssues, KIND_LABEL, REPO, VAGUE_REPORT_REPLY, duplicateComment, isVagueReport, fallbackDraft, issueBody, issueMessages, latestChanges, mentionsOpenSpeak,
@@ -83,32 +84,8 @@ function loadConfig() {
   return { config, token };
 }
 
-/** Mensagens publicadas no chat, por stream: sobrevivem a reinícios do bot. */
-function loadState() {
-  try {
-    const state = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
-    return {
-      messages: state.messages && typeof state.messages === 'object' ? state.messages : {},
-      voice: state.voice && typeof state.voice === 'object' ? state.voice : {}, // canal -> status escrito
-      settings: state.settings && typeof state.settings === 'object' ? state.settings : {}, // escolhas do /painel
-      // Por servidor do Discord: { chat, voiceStatus, links } (escolhas do /painel naquele servidor).
-      guilds: state.guilds && typeof state.guilds === 'object' ? state.guilds : {},
-      links: state.links, // formato antigo (só migração)
-      // Por usuário do Discord: { links: true/false } (escolha do /links; vale em todos os servidores).
-      users: state.users && typeof state.users === 'object' ? state.users : {},
-    };
-  } catch {
-    return { messages: {}, voice: {}, settings: {}, guilds: {}, users: {} };
-  }
-}
-
-function saveState(state) {
-  try {
-    fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
-  } catch (err) {
-    log('aviso: não foi possível salvar o estado:', err.message);
-  }
-}
+const loadState = () => readState(STATE_FILE, log);
+const saveState = state => writeState(STATE_FILE, state, log);
 
 function explain(err) {
   // 50013 = Missing Permissions, 50001 = Missing Access, 10003 = Unknown Channel
@@ -237,6 +214,7 @@ class LiveBot {
     this.issueDrafts = new Map(); // id -> { draft, text, user, at }
     this.lastAsk = new Map(); // usuário -> quando perguntou
     this.noSuppressWarned = new Set(); // canais onde já avisou no log que falta "Gerenciar mensagens"
+    this.noReplyWarned = new Set(); // canais em que faltou permissão para responder
     this.counterWhy = new Map(); // "heroi|rank" -> {at, reasons} do botão Por quê?
     this.cache = new AnswerCache({ file: CACHE_FILE, log }); // respostas da IA, para perguntas iguais/parecidas
     this.messageIntent = true; // false se o Message Content Intent não está ativo no portal
@@ -824,7 +802,12 @@ class LiveBot {
         && has(PermissionFlagsBits.ReadMessageHistory),
     });
     if (action === 'webhook' && await this.resend(message, content, target, thread)) return;
-    if (action) await this.replyLinks(message, links, has(PermissionFlagsBits.ManageMessages));
+    if (action) return void await this.replyLinks(message, links, has(PermissionFlagsBits.ManageMessages));
+    // Sem isto, um link ignorado por falta de permissão não deixava rastro (uma vez por canal).
+    if (!this.noReplyWarned.has(message.channelId)) {
+      this.noReplyWarned.add(message.channelId);
+      log(`links: não respondi em #${message.channel?.name ?? message.channelId} de "${message.guild?.name}": sem permissão para enviar mensagens ou ler o histórico`);
+    }
   }
 
   /** Modo responder (e plano B do substituir): tira a prévia quebrada e responde, sem mencionar o autor. */

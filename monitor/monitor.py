@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Linux host metrics + native OpenSpeak snapshot. Bind only to loopback behind Caddy auth."""
 import base64
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -176,6 +177,14 @@ def read_profiles():
         return {'version': 1, 'profiles': {}}
 
 
+def profiles_stamp():
+    try:
+        info = PROFILES_FILE.stat()
+    except FileNotFoundError:
+        return None
+    return info.st_mtime_ns, info.st_size, info.st_ino
+
+
 def list_profiles():
     profiles = read_profiles()['profiles'].values()
     return sorted(({'nickname': p.get('nickname', ''), 'displayName': p.get('displayName', '')} for p in profiles),
@@ -191,6 +200,7 @@ def hash_password(password, salt=None, iterations=PROFILE_ITERATIONS):
 def reset_profile_password(nickname):
     """Grava uma senha aleatória no perfil e devolve (apelido, senha): ela só existe nesta resposta."""
     key = nickname.strip().lower() if isinstance(nickname, str) else ''
+    before = profiles_stamp()
     data = read_profiles()
     profile = data['profiles'].get(key)
     if not profile:
@@ -200,14 +210,24 @@ def reset_profile_password(nickname):
     temporary = PROFILES_FILE.with_name(PROFILES_FILE.name + '.tmp')
     temporary.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
     temporary.chmod(0o600)
+    # O servidor também grava este arquivo: se ele salvou enquanto o hash era calculado, não apaga o que mudou.
+    if profiles_stamp() != before:
+        temporary.unlink()
+        raise ValueError('Os perfis mudaram agora mesmo. Tente de novo.')
     os.replace(temporary, PROFILES_FILE)
     return profile.get('nickname', key), password
 
 
+@contextlib.contextmanager
 def database():
+    """Uma transação: grava no fim, desfaz se der erro e sempre fecha a conexão."""
     db = sqlite3.connect(STATE / 'metrics.sqlite', timeout=15)
-    db.execute('PRAGMA journal_mode=WAL')
-    return db
+    try:
+        db.execute('PRAGMA journal_mode=WAL')
+        with db:
+            yield db
+    finally:
+        db.close()
 
 
 def identify_client(client):

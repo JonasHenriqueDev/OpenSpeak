@@ -879,21 +879,30 @@ Rectangle {
             text: tile.qualityAutoText
             checkable: true
             checked: tile.qualityPreference === "auto"
-            onTriggered: Screenshare.setQualityPreference(tile.streamId, "auto")
+            onTriggered: {
+                Screenshare.setQualityPreference(tile.streamId, "auto")
+                checked = Qt.binding(() => tile.qualityPreference === "auto") // o clique desmarcava a que já valia
+            }
         }
         MenuItem {
             enabled: tile.simulcast
             text: I18n.t("video.quality.high")
             checkable: true
             checked: tile.qualityPreference === "high"
-            onTriggered: Screenshare.setQualityPreference(tile.streamId, "high")
+            onTriggered: {
+                Screenshare.setQualityPreference(tile.streamId, "high")
+                checked = Qt.binding(() => tile.qualityPreference === "high") // o clique desmarcava a que já valia
+            }
         }
         MenuItem {
             enabled: tile.simulcast
             text: I18n.t("video.quality.low")
             checkable: true
             checked: tile.qualityPreference === "low"
-            onTriggered: Screenshare.setQualityPreference(tile.streamId, "low")
+            onTriggered: {
+                Screenshare.setQualityPreference(tile.streamId, "low")
+                checked = Qt.binding(() => tile.qualityPreference === "low") // o clique desmarcava a que já valia
+            }
         }
     }
 

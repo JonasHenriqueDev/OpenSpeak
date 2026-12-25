@@ -135,6 +135,7 @@ void SfuEgress::setupPeerConnection(rtc::PeerConnection &pc)
     std::lock_guard lock(m_statsMutex);
     m_videoStats = vstats;
     m_prevVideo = {};
+    m_remb.reset();
 }
 
 QString SfuEgress::transformLocalSdp(const QString &sdp) { return sdp::opusStereo(sdp, 510'000); }
@@ -170,7 +171,7 @@ void SfuEgress::collectStats(int configuredBitrate)
     if (!stats)
         return;
     // Mesmo AIMD do SessionOutbound do cliente: perda do RR, limitado pelo
-    // REMB quando o espectador envia (navegador).
+    // REMB do navegador quando ele cai (RembLimiter).
     const RtpCounters c = stats->snapshot();
     if (c.receiverReports != m_prevVideo.receiverReports) {
         if (c.fractionLost > 0.10)
@@ -178,8 +179,7 @@ void SfuEgress::collectStats(int configuredBitrate)
         else if (c.fractionLost < 0.02)
             m_estimate = int(m_estimate * 1.05);
     }
-    if (c.rembBitrate > 0)
-        m_estimate = std::min<int>(m_estimate, int(c.rembBitrate));
+    m_estimate = m_remb.limit(m_estimate, c.rembBitrate, sfu::RembLimiter::Clock::now());
     m_estimate = std::clamp(m_estimate, std::min(MinBitrate, configuredBitrate), configuredBitrate);
     m_prevVideo = c;
 }

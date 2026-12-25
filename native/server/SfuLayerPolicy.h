@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <optional>
 
 namespace openspeak::sfu {
@@ -42,6 +43,34 @@ inline QString layerPreferenceName(LayerPreference p)
     }
     return QStringLiteral("auto");
 }
+
+/// Limita a estimativa pelo REMB do navegador só por um tempo depois de ele cair, que é como o Chrome
+/// avisa que a rede apertou. Parado ou subindo ele não diz quanto a rede aguenta: não passa de ~1,5x o que
+/// está chegando, e usá-lo sempre como teto prendia na camada baixa quem desceu uma vez.
+class RembLimiter {
+public:
+    using Clock = std::chrono::steady_clock;
+    static constexpr double DropRatio = 0.93;
+    static constexpr auto Hold = std::chrono::seconds(15);
+
+    int limit(int estimate, uint32_t remb, Clock::time_point now)
+    {
+        if (remb == 0)
+            return estimate;
+        // Compara com o maior valor desde a última queda: pega também a rede que aperta aos poucos.
+        if (remb < m_peak * DropRatio) {
+            m_peak = remb;
+            m_until = now + Hold;
+        }
+        m_peak = std::max(m_peak, remb);
+        return now < m_until ? int(std::min<int64_t>(estimate, remb)) : estimate;
+    }
+    void reset() { *this = {}; }
+
+private:
+    uint32_t m_peak = 0;
+    Clock::time_point m_until{};
+};
 
 class LayerPolicy {
 public:

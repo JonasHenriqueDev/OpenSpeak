@@ -3,6 +3,7 @@
 
 #include <QLoggingCategory>
 #include <QMetaObject>
+#include <QRandomGenerator>
 
 Q_LOGGING_CATEGORY(lcRtc, "openspeak.rtc")
 
@@ -145,8 +146,13 @@ void RtcSession::createPeerConnection()
         post(gen, [this, type, sdp] {
             const QString local = m_transport.publicIp.isEmpty() ? sdp : sdp::advertiseHostIp(sdp, m_transport.publicIp);
             QJsonObject payload{{"type", type}, {"sdp", transformLocalSdp(local)}};
-            if (type == QLatin1String("offer"))
+            if (type == QLatin1String("offer")) {
                 payload["isReconnect"] = m_reconnectPending;
+                if (m_offerId)
+                    payload["offerId"] = m_offerId;
+            } else if (m_remoteOfferId.isDouble()) {
+                payload["offerId"] = m_remoteOfferId;
+            }
             m_reconnectPending = false;
             m_send(payload);
         });
@@ -200,6 +206,8 @@ void RtcSession::sendOffer(bool isReconnect)
     if (!m_pc)
         return;
     m_reconnectPending = isReconnect;
+    // Já aqui, e não ao enviar: uma resposta velha pode estar na fila à frente da oferta nova.
+    m_offerId = m_offerIds ? QRandomGenerator::global()->bounded(1, 0x7fffffff) : 0;
     try {
         m_pc->setLocalDescription(rtc::Description::Type::Offer);
     } catch (const std::exception &e) {
@@ -237,6 +245,7 @@ void RtcSession::onOffer(const QJsonObject &payload)
     // Oferta de reconexão (ou renegociação): PeerConnection nova.
     if (!m_pc || payload.value("isReconnect").toBool() || m_pc->remoteDescription().has_value())
         createPeerConnection();
+    m_remoteOfferId = payload.value("offerId");
     const QString sdp = transformRemoteSdp(payload.value("sdp").toString());
     m_pc->setRemoteDescription(rtc::Description(sdp.toStdString(), rtc::Description::Type::Offer));
     const auto pending = std::exchange(m_pendingCandidates, {});
@@ -251,6 +260,10 @@ void RtcSession::onAnswer(const QJsonObject &payload)
         return;
     if (m_pc->signalingState() != rtc::PeerConnection::SignalingState::HaveLocalOffer) {
         qCWarning(lcRtc) << "kAnswer fora de hora";
+        return;
+    }
+    if (const QJsonValue id = payload.value("offerId"); m_offerId && id.isDouble() && id.toInt() != m_offerId) {
+        qCInfo(lcRtc) << m_streamId << m_peerClid << "resposta de uma oferta já substituída: ignorada";
         return;
     }
     m_pc->setRemoteDescription(rtc::Description(payload.value("sdp").toString().toStdString(), rtc::Description::Type::Answer));

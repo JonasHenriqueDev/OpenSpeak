@@ -1,3 +1,21 @@
+# OpenSpeak 1.0.58 — senhas cifradas e ajustes finos
+
+- **Senhas salvas:** a do servidor e as dos perfis agora ficam cifradas no
+  Windows. As que já estavam salvas são convertidas ao abrir (se você voltar
+  para uma versão antiga, digite a senha de novo).
+- **Reconexão:** uma resposta atrasada da conexão anterior não atrapalha mais a
+  nova, o que deixava a imagem parada por até 20 segundos.
+- **Transmissão com placa NVIDIA:** mudanças pequenas de banda são agrupadas, com
+  menos picos de dados quando a rede está ruim.
+- **Quem assiste pelo navegador:** volta para a qualidade alta depois de uma
+  queda curta da internet.
+- **Lista de pessoas:** a medição do ping não refaz mais a lista, o que fazia
+  alguns cliques se perderem.
+- **Chat:** o texto de uma edição não some ao rolar a conversa.
+- **Menu de qualidade:** clicar na opção já escolhida não tira mais a marca dela.
+- **Edição Completa:** o app não fecha se o Tailscale falhar, e a senha do perfil
+  não vai mais para a sala web.
+
 # OpenSpeak 1.0.57 — conexão e transmissão mais firmes
 
 - **Reconexão:** dá para sair enquanto aparece "Reconectando…" (antes a tela

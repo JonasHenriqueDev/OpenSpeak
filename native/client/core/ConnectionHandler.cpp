@@ -69,6 +69,14 @@ static ClientInfo clientFromJson(const QJsonObject &c)
 
 ConnectionHandler::ConnectionHandler(QObject *parent) : QObject(parent)
 {
+    // Primeiro da fila: quem reage a changed() já encontra a lista nova.
+    connect(this, &ConnectionHandler::changed, this, [this] {
+        QVariantList tree = buildTree();
+        if (tree != m_tree) {
+            m_tree = std::move(tree);
+            emit treeChanged();
+        }
+    });
     m_ws = new WebSocketConnection(this);
     connect(&m_connection, &ServerConnection::connected, this, &ConnectionHandler::login);
     connect(&m_connection, &ServerConnection::disconnected, this, [this](const QString &reason) {
@@ -166,6 +174,7 @@ void ConnectionHandler::connectCloud(const QString &nickname, const QString &uid
     m_pendingNickname = nickname;
     m_pendingUid = uid;
     m_pendingPassword.clear();
+    m_pendingProfilePassword.clear(); // a do servidor anterior não vai para a sala web
     m_loginRejected = false;
     m_ws->setCloudMode(true);
     m_connection.setBackend(m_ws);
@@ -574,7 +583,13 @@ const ClientInfo *ConnectionHandler::client(int clid) const
     return it != m_clients.end() ? &it.value() : nullptr;
 }
 
-QVariantList ConnectionHandler::tree() const
+double ConnectionHandler::clientPing(int clid) const
+{
+    const ClientInfo *c = client(clid);
+    return c ? double(c->pingMs) : -1;
+}
+
+QVariantList ConnectionHandler::buildTree() const
 {
     QList<ChannelInfo> channels = m_channels.values();
     std::sort(channels.begin(), channels.end(), [](const auto &a, const auto &b) { return a.order < b.order; });
@@ -593,11 +608,14 @@ QVariantList ConnectionHandler::tree() const
         for (const ClientInfo &c : clients) {
             QVariantList streams;
             for (const StreamInfo &s : m_streams)
-                if (s.ownerClid == c.clid)
-                    streams.append(streamToVariant(s));
+                if (s.ownerClid == c.clid) {
+                    QVariantMap stream = streamToVariant(s);
+                    stream.remove(QStringLiteral("thumbnail")); // muda a cada 10 s e a árvore não usa
+                    streams.append(stream);
+                }
             streamCount += streams.size();
             clientList.append(QVariantMap{{"clid", c.clid}, {"nickname", c.nickname}, {"name", c.shownName()}, {"uid", c.uid}, {"identity", c.identity},
-                                          {"me", c.clid == m_ownClid}, {"streams", streams}, {"pingMs", c.pingMs},
+                                          {"me", c.clid == m_ownClid}, {"streams", streams},
                                           {"avatar", c.shownAvatar()}, {"description", c.description}, {"color", c.shownColor()},
                                           {"mediaTag", c.mediaTag}, {"guestBanner", c.guestBanner}, {"guestAvatar", c.guestAvatar}});
         }

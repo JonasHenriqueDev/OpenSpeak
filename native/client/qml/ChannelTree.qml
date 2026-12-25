@@ -67,6 +67,8 @@ Rectangle {
                         delegate: Column {
                             id: client
                             required property var modelData
+                            // Fora da lista: cada medição atualiza só este texto.
+                            readonly property real pingMs: { Server.ownChannel; return Server.clientPing(modelData.clid) }
                             width: channel.width
 
                             ItemDelegate {
@@ -104,11 +106,11 @@ Rectangle {
                                     }
                                     Item { Layout.fillWidth: true }
                                     Label {
-                                        text: client.modelData.pingMs >= 0 ? Math.round(client.modelData.pingMs) + " ms" : "—"
+                                        text: client.pingMs >= 0 ? Math.round(client.pingMs) + " ms" : "—"
                                         color: Theme.textDim
                                         font.pixelSize: 11
                                         ToolTip.visible: pingHover.hovered
-                                        ToolTip.text: client.modelData.pingMs >= 0 ? "Ping desta pessoa até o servidor (RTT)" : "Ping não disponível neste modo ou aguardando medição"
+                                        ToolTip.text: client.pingMs >= 0 ? "Ping desta pessoa até o servidor (RTT)" : "Ping não disponível neste modo ou aguardando medição"
                                         HoverHandler { id: pingHover }
                                     }
                                 }

@@ -837,7 +837,7 @@ private slots:
         server->setRelay(&relay);
         const int host = server->connect();
         const QJsonObject view = server->handle(host, "login", {{"nickname", "host"}, {"uid", "uid-host"}});
-        QCOMPARE(view.value("server").toObject().value("capabilityExtensions").toArray(), (QJsonArray{CapProfiles, CapProfileMedia, CapStreamSFU, CapStreamSimulcast, CapStreamLayerPause, CapStreamDraw, CapTextChat}));
+        QCOMPARE(view.value("server").toObject().value("capabilityExtensions").toArray(), (QJsonArray{CapProfiles, CapProfileMedia, CapStreamSFU, CapStreamSimulcast, CapStreamLayerPause, CapStreamOfferId, CapStreamDraw, CapTextChat}));
 
         const QString sid = setup(host, {{"mode", int(StreamMode::SFU)}, {"bitrate", 2'000'000}});
         QCOMPARE(relay.calls, QStringList{QStringLiteral("open %1 %2 2000000").arg(sid).arg(host)});

@@ -12,6 +12,12 @@
 #include <QDir>
 #include <QRandomGenerator>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <wincrypt.h>
+#pragma comment(lib, "crypt32")
+#endif
+
 static const char RunKey[] = R"(HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run)";
 
 namespace openspeak {
@@ -29,6 +35,7 @@ Settings::Settings(const QString &profile, bool debug, QObject *parent)
         m_uid = QString::fromLatin1(bytes.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
         set("uid", m_uid);
     }
+    protectOldPasswords();
     // 1.0.8: o modo padrão passou a ser Servidor (SFU). Antes o diálogo gravava P2P
     // sempre que o servidor não tinha relay, então a escolha salva não era do usuário.
     if (!value("sfuDefaultMigrated").toBool()) {
@@ -39,6 +46,56 @@ Settings::Settings(const QString &profile, bool debug, QObject *parent)
         }
         set("sfuDefaultMigrated", true);
     }
+}
+
+static const QLatin1String ProtectedPrefix("dpapi:");
+
+QString Settings::protect(const QString &plain)
+{
+    if (plain.isEmpty())
+        return plain;
+#ifdef Q_OS_WIN
+    QByteArray data = plain.toUtf8();
+    DATA_BLOB in{DWORD(data.size()), reinterpret_cast<BYTE *>(data.data())}, out{};
+    if (CryptProtectData(&in, L"OpenSpeak", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) {
+        const QByteArray blob(reinterpret_cast<const char *>(out.pbData), qsizetype(out.cbData));
+        LocalFree(out.pbData);
+        return ProtectedPrefix + QString::fromLatin1(blob.toBase64());
+    }
+#endif
+    return plain;
+}
+
+QString Settings::unprotect(const QString &stored)
+{
+    if (!stored.startsWith(ProtectedPrefix))
+        return stored;
+#ifdef Q_OS_WIN
+    QByteArray blob = QByteArray::fromBase64(stored.sliced(ProtectedPrefix.size()).toLatin1());
+    DATA_BLOB in{DWORD(blob.size()), reinterpret_cast<BYTE *>(blob.data())}, out{};
+    if (CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) {
+        const QString plain = QString::fromUtf8(reinterpret_cast<const char *>(out.pbData), qsizetype(out.cbData));
+        SecureZeroMemory(out.pbData, out.cbData);
+        LocalFree(out.pbData);
+        return plain;
+    }
+#endif
+    return {}; // registro copiado de outra conta ou PC: pede a senha de novo
+}
+
+void Settings::protectOldPasswords()
+{
+    if (const QString old = value("serverPassword").toString(); !old.isEmpty() && !old.startsWith(ProtectedPrefix))
+        set("serverPassword", protect(old));
+    QVariantMap passwords = value("profilePasswords").toMap();
+    bool changed = false;
+    for (auto it = passwords.begin(); it != passwords.end(); ++it)
+        if (const QString old = it->toString(); !old.isEmpty() && !old.startsWith(ProtectedPrefix)) {
+            *it = protect(old);
+            changed = true;
+        }
+    if (changed)
+        set("profilePasswords", passwords);
 }
 
 QVariant Settings::value(const QString &key, const QVariant &def) const
@@ -139,13 +196,13 @@ static QString profilePasswordKey(const QString &url, const QString &nickname)
 
 QString Settings::profilePassword(const QString &url, const QString &nickname) const
 {
-    return value("profilePasswords").toMap().value(profilePasswordKey(url, nickname)).toString();
+    return unprotect(value("profilePasswords").toMap().value(profilePasswordKey(url, nickname)).toString());
 }
 
 void Settings::setProfilePassword(const QString &url, const QString &nickname, const QString &password)
 {
     QVariantMap passwords = value("profilePasswords").toMap();
-    passwords.insert(profilePasswordKey(url, nickname), password);
+    passwords.insert(profilePasswordKey(url, nickname), protect(password));
     set("profilePasswords", passwords);
 }
 

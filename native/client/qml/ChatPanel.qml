@@ -48,7 +48,7 @@ Rectangle {
         return !!me.uid && uid === me.uid && nickname.toLowerCase() === (me.nickname || "").toLowerCase()
     }
     property int editingId: -1
-    property string editDraft: "" // texto a pôr no campo de edição (vazio = o da mensagem)
+    property string editDraft: "" // texto do campo de edição (começa com o da mensagem)
     // Edição enviada: se o servidor recusar (limite, tamanho), reabre com o texto digitado.
     property int pendingEditId: -1
     property string pendingEditText: ""
@@ -473,6 +473,12 @@ Rectangle {
                                             TextArea {
                                                 id: editInput
                                                 objectName: "chatEditInput"
+                                                // Rolar para longe recria a linha: o que foi digitado fica no rascunho.
+                                                onTextChanged: if (row.editing) root.editDraft = text
+                                                Component.onCompleted: if (row.editing) {
+                                                    text = root.editDraft
+                                                    cursorPosition = length
+                                                }
                                                 color: Theme.text
                                                 wrapMode: TextArea.Wrap
                                                 font.pixelSize: 14
@@ -500,7 +506,7 @@ Rectangle {
                                         target: root
                                         function onEditingIdChanged() {
                                             if (root.editingId === row.messageId) {
-                                                editInput.text = root.editDraft || row.text
+                                                editInput.text = root.editDraft
                                                 editInput.forceActiveFocus()
                                                 editInput.cursorPosition = editInput.length
                                             }

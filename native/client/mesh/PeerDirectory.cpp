@@ -77,6 +77,8 @@ void TailscaleDirectory::refresh()
     }
     m_proc = new QProcess(this);
     connect(m_proc, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
+        if (!m_proc)
+            return;
         const QByteArray out = m_proc->readAllStandardOutput();
         m_proc->deleteLater();
         m_proc = nullptr;
@@ -86,15 +88,17 @@ void TailscaleDirectory::refresh()
             qCInfo(lcDir) << "tailscale status falhou, código" << code;
             m_status = Status::Stopped;
             m_peers.clear();
+            m_lastJsonDigest.clear(); // a volta ao mesmo estado de antes também precisa avisar
             emit changed();
         }
     });
-    connect(m_proc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
-        if (!m_proc)
+    connect(m_proc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (!m_proc || error != QProcess::FailedToStart) // os outros erros ainda passam pelo finished
             return;
         m_proc->deleteLater();
         m_proc = nullptr;
         m_status = Status::Stopped;
+        m_lastJsonDigest.clear();
         emit changed();
     });
     m_proc->start(exe, {QStringLiteral("status"), QStringLiteral("--json")});

@@ -286,6 +286,46 @@ private slots:
 
     // Nível de qualidade: mais capricho no hardware, mesmos ajustes de latência; o
     // OpenH264 (software) não muda. Extras opcionais ficam separados (driver antigo).
+    void bitrateChangesAreSpaced()
+    {
+        QVERIFY(shouldApplyBitrate(4'000'000, 3'000'000, 0));  // queda grande: na hora
+        QVERIFY(!shouldApplyBitrate(4'000'000, 3'700'000, 1)); // pequena: espera
+        QVERIFY(shouldApplyBitrate(4'000'000, 3'700'000, 3));
+        QVERIFY(!shouldApplyBitrate(4'000'000, 4'300'000, 10)); // subida de 5% por relatório: junta
+        QVERIFY(!shouldApplyBitrate(4'000'000, 4'500'000, 2));
+        QVERIFY(shouldApplyBitrate(4'000'000, 4'500'000, 5));
+        QVERIFY(shouldApplyBitrate(4'000'000, 4'200'000, 15)); // chega ao bitrate cheio
+        QVERIFY(!shouldApplyBitrate(4'000'000, 4'000'000, 60));
+        QCOMPARE(nextBitrate(4'000'000, 8'000'000), 4'800'000); // sobe em degraus
+        QCOMPARE(nextBitrate(4'000'000, 4'400'000), 4'400'000);
+        QCOMPARE(nextBitrate(4'000'000, 1'000'000), 1'000'000); // desce de uma vez
+    }
+
+    void passwordsAreEncryptedOnDisk()
+    {
+        const QString profile = QStringLiteral("dpapi-test"), url = QStringLiteral("wss://x/ws");
+        QSettings raw(QStringLiteral("OpenSpeak"), QStringLiteral("OpenSpeak"));
+        raw.remove(profile);
+        // Texto puro de uma versão antiga: cifrado ao abrir, e continua valendo.
+        raw.setValue(profile + "/serverPassword", QStringLiteral("segredo ç"));
+        raw.setValue(profile + "/profilePasswords", QVariantMap{{url + "|ana", QStringLiteral("antiga")}});
+        raw.sync();
+        Settings s(profile, true);
+        QCOMPARE(s.serverPassword(), QStringLiteral("segredo ç"));
+        QCOMPARE(s.profilePassword(url, QStringLiteral("Ana")), QStringLiteral("antiga"));
+        s.setProfilePassword(url, QStringLiteral("Bia"), QStringLiteral("nova"));
+        QCOMPARE(s.profilePassword(url, QStringLiteral("bia")), QStringLiteral("nova"));
+        raw.sync();
+        QVERIFY(raw.value(profile + "/serverPassword").toString().startsWith(QLatin1String("dpapi:")));
+        const QVariantMap stored = raw.value(profile + "/profilePasswords").toMap();
+        QCOMPARE(stored.size(), 2);
+        for (const QVariant &v : stored)
+            QVERIFY(v.toString().startsWith(QLatin1String("dpapi:")));
+        s.setServerPassword({});
+        QVERIFY(s.serverPassword().isEmpty());
+        raw.remove(profile);
+    }
+
     void encoderTuningTiers()
     {
         const auto value = [](const EncoderTuning &t, const char *key) -> QString {

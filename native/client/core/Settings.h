@@ -57,8 +57,8 @@ public:
     }
     void setServerUrl(const QString &v) { set("serverUrl", v); }
     /// Senha do servidor privado (OPENSPEAK_PASSWORD), lembrada depois do primeiro login.
-    QString serverPassword() const { return value("serverPassword").toString(); }
-    void setServerPassword(const QString &v) { set("serverPassword", v); }
+    QString serverPassword() const { return unprotect(value("serverPassword").toString()); }
+    void setServerPassword(const QString &v) { set("serverPassword", protect(v)); }
     QString uid() const { return m_uid; }
     bool showOwnStreams() const { return value("showOwnStreams", true).toBool(); }
     void setShowOwnStreams(bool v) { set("showOwnStreams", v); }
@@ -152,6 +152,11 @@ signals:
     void changed();
 
 private:
+    /// Senhas no registro cifradas pelo Windows (DPAPI): só esta conta neste PC lê.
+    static QString protect(const QString &plain);
+    static QString unprotect(const QString &stored); // texto puro de versões antigas passa direto
+    void protectOldPasswords();
+
     QVariant value(const QString &key, const QVariant &def = {}) const;
     void set(const QString &key, const QVariant &v);
     QString startupEntryName() const;

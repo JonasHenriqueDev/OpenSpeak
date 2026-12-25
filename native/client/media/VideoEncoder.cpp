@@ -261,7 +261,7 @@ bool VideoEncoder::openCodec(const QSize &sourceSize)
     m_packet = av_packet_alloc();
     m_sourceSize = sourceSize;
     m_appliedBitrate = bitrate;
-    m_lastReopenUs = nowUs();
+    m_lastReopenUs = m_lastBitrateUs = nowUs();
     m_keyFrameRequested = true;
     const bool quality = m_tier == EncoderTier::Quality && encoderHasTiers(m_encoderName);
     qCInfo(lcEnc).noquote() << "codificador" << m_encoderName << QStringLiteral("%1x%2@%3 %4 bps")
@@ -311,8 +311,12 @@ bool VideoEncoder::encodeFrame(const QVideoFrame &input, qint64 timestampUs)
         std::lock_guard lock(m_mutex);
         target = std::min(target, m_config.bitrate);
     }
-    if (std::abs(target - m_appliedBitrate) > m_appliedBitrate / 20) {
-        if (hasDynamicBitrate(m_encoderName)) {
+    const bool dynamic = hasDynamicBitrate(m_encoderName);
+    if (dynamic ? shouldApplyBitrate(m_appliedBitrate, target, (nowUs() - m_lastBitrateUs) / 1e6)
+                : std::abs(target - m_appliedBitrate) > m_appliedBitrate / 20) {
+        if (dynamic) {
+            m_lastBitrateUs = nowUs();
+            target = nextBitrate(m_appliedBitrate, target);
             m_ctx->bit_rate = target;
             m_ctx->rc_max_rate = target;
             m_ctx->rc_buffer_size = target / 2;

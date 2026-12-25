@@ -51,6 +51,10 @@ inline const QString CapStreamSimulcast = QStringLiteral("STREAM_SFU_SIMULCAST")
 /// esse encoder e usa o bitrate dela na alta (Simulcast.h). {active:true} religa, com
 /// keyframe. Transmissores antigos ignoram a mensagem e seguem mandando as duas.
 inline const QString CapStreamLayerPause = QStringLiteral("STREAM_SFU_LAYER_PAUSE");
+/// A oferta leva `offerId` e a resposta o devolve (`streamsignaling` {type:'offer'|'answer', offerId}):
+/// uma resposta atrasada, de uma oferta que a reconexão já substituiu, é ignorada. Opcional: sem o
+/// campo na resposta (web e versões antigas), ela é aceita como antes.
+inline const QString CapStreamOfferId = QStringLiteral("STREAM_OFFER_ID");
 inline const QString CapProfiles = QStringLiteral("PROFILES");    // perfis guardados no servidor
 inline const QString CapProfileMedia = QStringLiteral("PROFILE_MEDIA"); // banner baixado sob demanda
 /// O servidor guarda os registros (logs) que o cliente manda com `clientlog`

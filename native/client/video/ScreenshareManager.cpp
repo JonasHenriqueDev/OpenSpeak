@@ -1023,6 +1023,7 @@ SessionOutbound *ScreenshareManager::addOutbound(OwnStream &own, int peerClid, c
             m_conn->sendCommand(QStringLiteral("streamsignaling"), {{"streamIdentifier", id}, {"clid", peerClid}, {"payload", payload}});
         },
         [encoder] { if (const auto e = encoder.lock()) e->requestKeyFrame(); }, this);
+    session->setOfferIds(relay && m_handler->hasOfferId());
     if (relay && own.encoderLow) {
         const std::weak_ptr<VideoEncoder> low = own.encoderLow;
         session->enableLowLayer([low] { if (const auto e = low.lock()) e->requestKeyFrame(); });

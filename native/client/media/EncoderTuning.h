@@ -73,6 +73,26 @@ inline EncoderTuning encoderTuning(const QString &name, EncoderTier tier)
     return {};
 }
 
+/// Trocar o bitrate do NVENC no ar força um keyframe (o FFmpeg reinicia o encoder com IDR), que pesa
+/// justamente quando a rede está ruim. Queda grande vale na hora; o resto espera e se junta.
+inline bool shouldApplyBitrate(int applied, int target, double secondsSinceChange)
+{
+    const double change = applied > 0 ? double(target - applied) / applied : 1.0;
+    if (change <= -0.15)
+        return true;
+    if (change <= -0.05)
+        return secondsSinceChange >= 3;
+    if (change >= 0.10)
+        return secondsSinceChange >= 5;
+    return change >= 0.02 && secondsSinceChange >= 15; // o último trecho até o bitrate cheio
+}
+
+/// Uma subida por vez de no máximo 20%: um salto grande junto com o keyframe derruba a rede de novo.
+inline int nextBitrate(int applied, int target)
+{
+    return applied > 0 ? int(std::min<long long>(target, applied * 12LL / 10)) : target;
+}
+
 /// Cai do nível "Quality" para o "Fast" quando o encoder passa a usar mais de
 /// Limit do tempo de um quadro por WindowsBeforeFallback janelas de 1 s seguidas
 /// (GPU antiga, ou o QSV dividindo a GPU integrada com o jogo).

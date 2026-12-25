@@ -6,6 +6,8 @@
 #include "SfuLayerPolicy.h"
 #include "Simulcast.h"
 
+#include "RtcSession.h"
+
 #include <QTest>
 
 using namespace openspeak;
@@ -69,6 +71,28 @@ bool continuous(const std::vector<CaptureSink::Packet> &v)
 }
 
 } // namespace
+
+/// Sessão mínima (só um canal de dados) para exercitar a negociação sem mídia.
+class FakeSession : public openspeak::RtcSession {
+public:
+    FakeSession(bool inbound, SignalFn send) : RtcSession(QStringLiteral("s"), 1, {}, inbound, std::move(send)) {}
+    void start() override
+    {
+        createPeerConnection();
+        sendOffer(false);
+    }
+    bool waitingAnswer() const { return m_pc->signalingState() == rtc::PeerConnection::SignalingState::HaveLocalOffer; }
+
+protected:
+    void setupPeerConnection(rtc::PeerConnection &pc) override
+    {
+        if (!isInbound())
+            m_channel = pc.createDataChannel("t");
+    }
+
+private:
+    std::shared_ptr<rtc::DataChannel> m_channel;
+};
 
 class TestSfuForwarder : public QObject {
     Q_OBJECT
@@ -199,6 +223,74 @@ private slots:
         QCOMPARE(a->packets.size(), size_t(1));
         QCOMPARE(b->packets.size(), size_t(1));
         QCOMPARE(a->packets.front().pt, AudioPayloadType);
+    }
+
+    void staleAnswerIsIgnored()
+    {
+        QList<QJsonObject> fromStreamer, fromViewer;
+        const auto last = [](const QList<QJsonObject> &list, const char *type) {
+            QJsonObject found;
+            for (const QJsonObject &o : list)
+                if (o.value("type").toString() == QLatin1String(type))
+                    found = o;
+            return found;
+        };
+        FakeSession out(false, [&](const QJsonObject &p) { fromStreamer.append(p); });
+        FakeSession in(true, [&](const QJsonObject &p) { fromViewer.append(p); });
+        out.setOfferIds(true);
+        out.start();
+        QTRY_VERIFY(!last(fromStreamer, "offer").isEmpty());
+        const QJsonObject offer1 = last(fromStreamer, "offer");
+        QVERIFY(offer1.value("offerId").toInt() > 0);
+        in.onSignalingMessage(offer1);
+        QTRY_VERIFY(!last(fromViewer, "answer").isEmpty());
+        const QJsonObject answer1 = last(fromViewer, "answer");
+        QCOMPARE(answer1.value("offerId"), offer1.value("offerId"));
+
+        // Reconectou antes de a resposta chegar: ela é da oferta antiga e não pode ocupar a nova.
+        fromStreamer.clear();
+        fromViewer.clear();
+        out.onSignalingMessage({{"type", "reconnect"}});
+        out.onSignalingMessage(answer1); // já estava na fila, à frente da oferta nova
+        QTRY_VERIFY(!last(fromStreamer, "offer").isEmpty());
+        QVERIFY(out.waitingAnswer());
+        const QJsonObject offer2 = last(fromStreamer, "offer");
+        QVERIFY(offer2.value("offerId") != offer1.value("offerId"));
+        out.onSignalingMessage(answer1);
+        QVERIFY(out.waitingAnswer());
+        in.onSignalingMessage(offer2);
+        QTRY_VERIFY(!last(fromViewer, "answer").isEmpty());
+        QJsonObject answer2 = last(fromViewer, "answer");
+        answer2.remove(QStringLiteral("offerId")); // web e versões antigas não devolvem o número: aceita
+        out.onSignalingMessage(answer2);
+        QVERIFY(!out.waitingAnswer());
+    }
+
+    void rembOnlyLimitsAfterADrop()
+    {
+        using namespace std::chrono_literals;
+        const int cfg = 5'000'000;
+        auto t = RembLimiter::Clock::now();
+        // Na camada baixa o navegador anuncia pouco mais do que recebe: não é teto.
+        RembLimiter low;
+        QCOMPARE(low.limit(cfg, 1'350'000, t), cfg);
+        QCOMPARE(low.limit(cfg, 1'350'000, t += 1s), cfg);
+        QCOMPARE(low.limit(cfg, 1'400'000, t += 1s), cfg);
+        QCOMPARE(low.limit(cfg, 0, t += 1s), cfg); // sem REMB (cliente nativo)
+        // Caiu: a rede apertou. Vale também nos relatórios seguintes, parado no valor baixo.
+        RembLimiter drop;
+        QCOMPARE(drop.limit(cfg, 5'000'000, t), cfg);
+        QCOMPARE(drop.limit(cfg, 1'700'000, t += 1s), 1'700'000);
+        QCOMPARE(drop.limit(1'785'000, 1'700'000, t += 1s), 1'700'000);
+        QCOMPARE(drop.limit(1'000'000, 1'700'000, t += 1s), 1'000'000);
+        QCOMPARE(drop.limit(cfg, 1'700'000, t += 15s), cfg); // passou: volta a tentar
+        // Aos poucos (2% por segundo) também conta.
+        RembLimiter slow;
+        slow.limit(cfg, 5'000'000, t);
+        slow.limit(cfg, 4'900'000, t += 1s);
+        slow.limit(cfg, 4'800'000, t += 1s);
+        slow.limit(cfg, 4'700'000, t += 1s);
+        QCOMPARE(slow.limit(cfg, 4'600'000, t += 1s), 4'600'000);
     }
 
     void autoPolicy()

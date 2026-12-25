@@ -4,7 +4,7 @@
 // servidor (native/server/Sfu*), que é um par como outro qualquer (clid 0).
 //
 // Sinalização via `streamsignaling`, mesmo payload do cliente web e do TS:
-//   {type:'offer', sdp, isReconnect} | {type:'answer', sdp}
+//   {type:'offer', sdp, isReconnect, offerId?} | {type:'answer', sdp, offerId?}
 //   {type:'ice', candidate:{candidate, sdpMid}} | {type:'reconnect'}
 // O transmissor sempre oferta. Reconexão = PeerConnection nova nos dois lados
 // (libdatachannel não faz ICE restart), anunciada com isReconnect.
@@ -48,6 +48,8 @@ public:
     void restart();
     void close();
     void setBindAddress(const QString &address) { m_bindAddress = address; }
+    /// Numera as ofertas para reconhecer a resposta de cada uma (CapStreamOfferId).
+    void setOfferIds(bool on) { m_offerIds = on; }
     void setTransport(const Transport &transport) { m_transport = transport; }
 
     QString streamId() const { return m_streamId; }
@@ -105,6 +107,9 @@ private:
     State m_state = State::New;
     int m_reconnectAttempts = 0;
     bool m_reconnectPending = false;
+    bool m_offerIds = false;
+    int m_offerId = 0;         // a última oferta enviada (0 = sem número)
+    QJsonValue m_remoteOfferId; // o da oferta recebida, devolvido na resposta
     QList<QJsonObject> m_pendingCandidates;
     QTimer m_connectTimer;
     QTimer m_disconnectTimer;

@@ -90,7 +90,7 @@ class ConnectionHandler : public QObject {
     Q_PROPERTY(openspeak::ChatModel *chat READ chat CONSTANT)
     Q_PROPERTY(bool profilePasswordRequired READ profilePasswordRequired NOTIFY connectionChanged)
     Q_PROPERTY(QVariantMap ownProfile READ ownProfile NOTIFY changed)
-    Q_PROPERTY(QVariantList tree READ tree NOTIFY changed)
+    Q_PROPERTY(QVariantList tree READ tree NOTIFY treeChanged)
     Q_PROPERTY(bool meshMode READ meshMode NOTIFY connectionChanged)
     Q_PROPERTY(bool reconnecting READ reconnecting NOTIFY changed)
     Q_PROPERTY(QString tailnetStatus READ tailnetStatus NOTIFY tailnetChanged)
@@ -142,6 +142,7 @@ public:
     bool hasStreamingSFU() const { return m_capabilities.contains(CapStreamSFU); }
     bool hasSimulcast() const { return m_capabilities.contains(CapStreamSimulcast); }
     bool hasLayerPause() const { return m_capabilities.contains(CapStreamLayerPause); }
+    bool hasOfferId() const { return m_capabilities.contains(CapStreamOfferId); }
     bool hasProfiles() const { return m_capabilities.contains(CapProfiles); }
     bool hasProfileMedia() const { return m_capabilities.contains(CapProfileMedia); }
     bool hasClientLogs() const { return m_capabilities.contains(CapClientLogs); }
@@ -182,7 +183,10 @@ public:
     const QMap<int, ClientInfo> &clients() const { return m_clients; }
 
     /// Árvore para a QML: [{cid, name, current, clients:[{clid, nickname, me, streams:[...]}]}]
-    QVariantList tree() const;
+    /// Canais, pessoas e transmissões. Sem o ping (clientPing): ele muda o tempo todo e refazer a
+    /// lista a cada medição perdia cliques.
+    QVariantList tree() const { return m_tree; }
+    Q_INVOKABLE double clientPing(int clid) const;
 
 signals:
     void connectionChanged();
@@ -192,6 +196,7 @@ signals:
     void streamAdded(const QString &id);
     void streamUpdated(const QString &id);
     void streamRemoved(const QString &id, int reason);
+    void treeChanged();
     void ownChannelChanged(int cid);
     void tailnetChanged();
     void profileResult(const QString &action, bool ok, const QString &error);
@@ -222,6 +227,8 @@ private:
     bool m_profilePasswordRequired = false;
     bool m_reconnecting = false, m_cloudMode = false;
     QString m_serverName;
+    QVariantList buildTree() const;
+    QVariantList m_tree;
     QStringList m_capabilities;
     QJsonArray m_iceServers;
     int m_ownClid = 0;

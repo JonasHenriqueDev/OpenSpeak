@@ -5,6 +5,7 @@
 // (retransmite do buffer próprio), PLI (-> keyframe do transmissor) e
 // estatísticas (RR/REMB do espectador, para o controle de banda).
 
+#include "SfuLayerPolicy.h"
 #include "RtcSession.h"
 #include "RtpStatsHandler.h"
 #include "SfuForwarder.h"
@@ -43,6 +44,7 @@ private:
     std::mutex m_statsMutex;
     std::shared_ptr<RtpStatsHandler> m_videoStats;
     RtpCounters m_prevVideo;
+    sfu::RembLimiter m_remb;
     int m_estimate = 0;
 };
 

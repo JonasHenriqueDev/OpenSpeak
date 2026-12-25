@@ -132,6 +132,7 @@ void SfuRelay::addViewer(const QString &streamId, int clid)
     };
     auto *egress = new SfuEgress(streamId, clid, m_options.iceServers, send, s.forwarder, this);
     s.viewers[clid] = egress;
+    egress->setOfferIds(true);
     wire(egress, streamId, clid);
     egress->start();
     qCInfo(lcSfu) << "stream" << streamId << "+ espectador" << clid << "(" << s.viewers.size() << "no total)";

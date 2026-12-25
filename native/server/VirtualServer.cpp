@@ -416,6 +416,7 @@ QJsonArray VirtualServer::capabilities() const
         caps.append(CapStreamSFU);
         caps.append(CapStreamSimulcast);
         caps.append(CapStreamLayerPause);
+        caps.append(CapStreamOfferId);
     }
     caps.append(CapStreamDraw);
     if (m_features.textChat)

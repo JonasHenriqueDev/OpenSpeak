@@ -9,6 +9,8 @@
 
 Q_LOGGING_CATEGORY(lcMesh, "openspeak.mesh")
 
+#include <utility>
+
 namespace openspeak {
 
 namespace {
@@ -125,9 +127,9 @@ void MeshConnection::close()
             it->socket->close();
     m_peers.clear();
     m_socketKey.clear();
-    for (QWebSocket *ws : std::as_const(m_unidentified))
+    const auto unidentified = std::exchange(m_unidentified, {}); // abort() tira o socket da lista na hora
+    for (QWebSocket *ws : unidentified)
         ws->abort();
-    m_unidentified.clear();
     m_server.close();
     m_own.clear();
     for (const JoinWait &w : std::as_const(m_joinWaits)) {

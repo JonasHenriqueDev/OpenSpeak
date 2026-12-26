@@ -9,6 +9,7 @@
 // Uso: DISCORD_TOKEN=... node src/bot.js   (config em ./config.json ou OPENSPEAK_BOT_CONFIG)
 
 import fs from 'node:fs';
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -37,10 +38,13 @@ import {
   renderAnswer, renderBuild, renderCounterReasons, renderBuildId, renderCode, renderCounterItems, renderCounters, renderHero, renderInfo, renderItem,
   renderNotes, renderRanking, selectedBuild, withoutAnnotations,
 } from './dlview.js';
-import { LINK_NETWORKS, TikTokHostChecker, XMediaChecker, chooseLinkAction, linkSettings, linksApplyTo, rewriteLinks, tiktokPaths, webhookName, xStatusIds } from './xlinks.js';
+import { EMBED_SERVICES, EmbedHealth, EmbedPicker } from './embeds.js';
+import { LINK_NETWORKS, XMediaChecker, chooseLinkAction, joinLinks, linkSettings, linksApplyTo, rewriteLinks, webhookName, xStatusIds } from './xlinks.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG_FILE = path.resolve(process.env.OPENSPEAK_BOT_CONFIG ?? path.join(ROOT, 'config.json'));
+// O Node desiste de cada endereço em 250 ms; numa VM distante isso derruba conexões boas.
+setDefaultAutoSelectFamilyAttemptTimeout(3000);
 const STATE_FILE = path.resolve(process.env.OPENSPEAK_BOT_STATE ?? path.join(ROOT, 'state.json'));
 const CACHE_FILE = path.resolve(process.env.OPENSPEAK_BOT_CACHE ?? path.join(ROOT, 'cache.json'));
 /** Falhas seguidas ao consultar o servidor até considerar que ninguém está ao vivo. */
@@ -56,6 +60,8 @@ const COUNTER_WHY_TTL_MS = 30 * 60_000;
  * web mudam com o patch e as estatísticas; perguntas de lore quase nunca; o OpenSpeak, a cada versão.
  */
 const CACHE_TTL = { counter: 6 * 3600_000, web: 6 * 3600_000, pergunta: 24 * 3600_000, openspeak: 6 * 3600_000 };
+/** De quanto em quanto tempo conferir se os serviços de prévia funcionam. */
+const EMBED_CHECK_MS = 60 * 60_000;
 /** Respostas de links lembradas para refletir edição/exclusão da original (as mais recentes). */
 const LINK_REPLIES_MAX = 2000;
 /** Rascunho de issue esperando o "Abrir issue" de quem relatou. */
@@ -202,7 +208,13 @@ class LiveBot {
     // Uma resposta por mensagem e prévia tirada mesmo quando chega depois (src/linkguard.js).
     this.linkGuard = new LinkGuard();
     this.xMedia = new XMediaChecker(); // posts do X: só os com vídeo vão para o fxtwitter
-    this.tiktok = new TikTokHostChecker(); // qual serviço de TikTok está entregando o vídeo
+    this.embeds = new EmbedPicker({ log }); // serviço de prévia que está entregando cada post
+    this.embedHealth = new EmbedHealth({
+      picker: this.embeds,
+      down: this.state.linksDown,
+      save: () => saveState(this.state),
+      notify: (network, isDown) => this.alertLinks(network, isDown),
+    });
     this.dl = new DeadlockData({ log }); // dados de Deadlock (deadlock-api.com), com cache
     // ia-gateway (rodízio de IA compartilhado): só para perguntas livres que o bot não entende sozinho.
     const gw = baseConfig.iaGateway ?? {};
@@ -601,16 +613,18 @@ class LiveBot {
         if (infos[i]?.index) videoIndex.set(id, infos[i].index);
       });
     }
-    // Vídeos do TikTok: o serviço que estiver entregando o vídeo agora.
-    const tiktokHost = new Map();
-    if (settings.networks.tiktok) {
-      await Promise.all(tiktokPaths(message.content).slice(0, 5).map(async path => {
-        const host = await this.tiktok.host(path);
-        if (host) tiktokHost.set(path, host);
-        else log(`links: nenhum serviço entregou o vídeo do TikTok ${path}`);
-      }));
-    }
-    const { content, links } = rewriteLinks(message.content, settings, { keepX, videoIndex, tiktokHost });
+    // Confere cada post e usa um serviço que esteja entregando a mídia agora.
+    const options = { keepX, videoIndex };
+    const { targets } = rewriteLinks(message.content, settings, options);
+    const fixed = new Map();
+    await Promise.all(targets.slice(0, 5).map(async ({ network, path }) => {
+      const link = await this.embeds.link(network, path, network === 'x' ? settings.service : undefined);
+      fixed.set(`${network}:${path}`, link); // null = ninguém entregou: o link original fica
+      if (link) return;
+      log(`links: nenhum serviço entregou ${network} ${path}`);
+      this.embedHealth.suspect(network).catch(err => log('links:', explain(err))); // é o post ou são os serviços?
+    }));
+    const { content, links } = rewriteLinks(message.content, settings, { ...options, fixed });
     return links.length ? { settings, content, links } : null;
   }
 
@@ -788,10 +802,37 @@ class LiveBot {
     }
   }
 
+  /** Avisa o dono quando nenhum serviço de uma rede funciona (e quando volta). true = aviso enviado. */
+  async alertLinks(network, isDown) {
+    const { label } = LINK_NETWORKS[network];
+    log(isDown ? `links: NENHUM serviço de ${label} está funcionando` : `links: ${label} voltou a funcionar`);
+    const channelId = this.baseConfig.linkAlerts.channelId;
+    if (!channelId) return false;
+    const owner = this.owner?.members ? null : this.owner?.id;
+    try {
+      const channel = await this.client.channels.fetch(channelId);
+      await channel.send({
+        content: isDown
+          ? `${owner ? `<@${owner}> ` : ''}🔴 **Links do ${label} pararam:** nenhum dos ${EMBED_SERVICES[network].length} serviços de prévia está entregando os vídeos. Aviso aqui quando voltar.`
+          : `🟢 **Links do ${label} voltaram** a funcionar.`,
+        allowedMentions: { users: owner && isDown ? [owner] : [] },
+      });
+      return true;
+    } catch (err) {
+      log('links: falha ao enviar o aviso:', explain(err));
+      return false;
+    }
+  }
+
   /** Mensagem nova em algum servidor: corrige os links (X, TikTok, Instagram) se o servidor ligou. */
   async onMessage(message) {
-    const fix = await this.linkFix(message);
+    let text, fix;
+    do { // editada enquanto o bot conferia os serviços: confere o texto novo
+      text = message.content;
+      fix = await this.linkFix(message);
+    } while (message.content !== text);
     if (!fix) return;
+    if (this.deletedOriginals.has(message.id)) return; // apagada enquanto o bot conferia os serviços
     if (!this.linkGuard.claim(message.id)) return; // já tratada: nunca responde duas vezes
     const { settings, content, links } = fix;
 
@@ -812,7 +853,7 @@ class LiveBot {
         && has(PermissionFlagsBits.ReadMessageHistory),
     });
     if (action === 'webhook' && await this.resend(message, content, target, thread)) return;
-    if (action) return void await this.replyLinks(message, links, has(PermissionFlagsBits.ManageMessages));
+    if (action) return void await this.replyLinks(message, links, text, has(PermissionFlagsBits.ManageMessages));
     // Sem isto, um link ignorado por falta de permissão não deixava rastro (uma vez por canal).
     if (!this.noReplyWarned.has(message.channelId)) {
       this.noReplyWarned.add(message.channelId);
@@ -821,7 +862,7 @@ class LiveBot {
   }
 
   /** Modo responder (e plano B do substituir): tira a prévia quebrada e responde, sem mencionar o autor. */
-  async replyLinks(message, links, canSuppress) {
+  async replyLinks(message, links, text, canSuppress) {
     if (!canSuppress && !this.noSuppressWarned.has(message.channelId)) {
       this.noSuppressWarned.add(message.channelId);
       log(`links: sem "Gerenciar mensagens" em #${message.channel?.name ?? message.channelId} de "${message.guild?.name}": a prévia quebrada fica`);
@@ -838,14 +879,16 @@ class LiveBot {
     }
     try {
       const reply = await message.reply({
-        content: links.join('\n'),
+        content: joinLinks(links),
         allowedMentions: { parse: [], repliedUser: false },
         failIfNotExists: false,
       });
       // O autor apagou enquanto o bot respondia: some com a resposta também.
       if (this.deletedOriginals.has(message.id)) return void reply.delete().catch(() => {});
-      this.linkReplies.set(message.id, { reply, content: message.content });
+      this.linkReplies.set(message.id, { reply, content: text });
       while (this.linkReplies.size > LINK_REPLIES_MAX) this.linkReplies.delete(this.linkReplies.keys().next().value);
+      // Editada enquanto a resposta saía: aquela edição ainda não achou resposta para atualizar.
+      if (message.content !== text) await this.onMessageUpdate(message, message);
     } catch (err) {
       log('links: falha ao responder:', explain(err));
     }
@@ -905,15 +948,16 @@ class LiveBot {
       return;
     }
     if (tracked.content === message.content) return;
-    tracked.content = message.content;
+    const text = (tracked.content = message.content);
     const fix = await this.linkFix(message);
+    if (tracked.content !== text || this.linkReplies.get(message.id) !== tracked) return; // outra edição (ou exclusão) passou na frente
     try {
       if (!fix) {
         this.linkReplies.delete(message.id);
         this.linkGuard.release(message.id); // tirou os links: se puser de novo, corrige de novo (uma vez)
         await tracked.reply.delete();
-      } else if (tracked.reply.content !== fix.links.join('\n')) {
-        tracked.reply = await tracked.reply.edit({ content: fix.links.join('\n'), allowedMentions: { parse: [], repliedUser: false } });
+      } else if (tracked.reply.content !== joinLinks(fix.links)) {
+        tracked.reply = await tracked.reply.edit({ content: joinLinks(fix.links), allowedMentions: { parse: [], repliedUser: false } });
       }
     } catch (err) {
       if (err?.code === 10008) this.linkReplies.delete(message.id); // alguém apagou a resposta
@@ -1550,6 +1594,9 @@ async function onReady(client, readMessages) {
   await bot.tick();
   setInterval(() => bot.tick(), c.pollSeconds * 1000);
   setInterval(() => bot.rotatePresence(), c.presence.rotateSeconds * 1000);
+  const checkEmbeds = () => bot.embedHealth.checkAll().catch(err => log('links:', explain(err)));
+  setTimeout(checkEmbeds, 60_000);
+  setInterval(checkEmbeds, EMBED_CHECK_MS);
   const linkGuilds = Object.values(bot.state.guilds).filter(g => g?.links?.enabled).length;
   if (!readMessages && linkGuilds)
     log(`links: ligado em ${linkGuilds} servidor(es), mas sem o Message Content Intent não funciona`);

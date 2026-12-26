@@ -294,6 +294,9 @@ export function checkConfig(config) {
   if (config.webhook.port < 0 || config.webhook.port > 65535) problems.push('webhook.port deve ser de 1 a 65535 (ou 0 para desligar)');
   config.voiceStatus = { enabled: false, live: '🔴 Ao vivo no OpenSpeak: {lista}', item: '{quem} ({app})', idle: '', ...config.voiceStatus };
   config.chat = { enabled: false, mention: '', onEnd: 'edit', ...config.chat };
+  // Canal que recebe o aviso quando nenhum serviço de prévia de links funciona (vazio = só no log).
+  config.linkAlerts = { channelId: '', ...config.linkAlerts };
+  if (config.linkAlerts.channelId && !id(config.linkAlerts.channelId)) problems.push('linkAlerts.channelId precisa ser o ID do canal de texto (ou vazio)');
   config.presence = {
     enabled: false, type: 'custom', live: '{quem} transmitindo {app}', liveMany: '', idle: '',
     server: '👥 {usuarios} online · 👀 {assistindo} assistindo{trafego}', rotateSeconds: 20, tips: true, tipSeconds: 60,

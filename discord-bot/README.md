@@ -71,9 +71,15 @@ O bot corrige links de três redes para a prévia (com o vídeo tocando) funcion
 
 | Rede | Vira | Quais links |
 |---|---|---|
-| X/Twitter | `fxtwitter.com` (ou `fixupx.com` / `vxtwitter.com`) | posts com vídeo ou GIF (`/usuario/status/ID`); posts só com foto ou texto ficam com o link original; se o post começa por foto e tem vídeo depois, o link vai direto para o vídeo (`/video/N`) |
-| TikTok | [`kktiktok.com`](https://kktiktok.com) ou [`tnktok.com`](https://github.com/okdargy/fxtiktok): o bot testa os dois na hora e usa o primeiro que entregar o vídeo; álbuns de fotos (`/photo/`): sempre `tnktok.com` | vídeos, fotos e links curtos (`vm.`/`vt.tiktok.com`, `/t/…`); perfis ficam como estão |
-| Instagram | [`kkinstagram.com`](https://kkinstagram.com) | reels, posts e IGTV (`/reel/`, `/reels/`, `/p/`, `/tv/`, com ou sem o perfil antes) |
+| X/Twitter | `fxtwitter.com` (ou `fixupx.com` / `vxtwitter.com`) e reservas | posts com vídeo ou GIF (`/usuario/status/ID`); posts só com foto ou texto ficam com o link original; se o post começa por foto e tem vídeo depois, o link vai direto para o vídeo (`/video/N`) |
+| TikTok | `tnktok.com` e reservas | vídeos, fotos e links curtos (`vm.`/`vt.tiktok.com`, `/t/…`); perfis ficam como estão |
+| Instagram | `kkinstagram.com` e reservas | reels, posts e IGTV (`/reel/`, `/reels/`, `/p/`, `/tv/`, com ou sem o perfil antes) |
+
+Cada rede tem pelo menos 5 serviços, em ordem de preferência (`src/embeds.js`). A cada link o bot confere se o
+serviço está entregando a mídia de verdade (baixa só o começo) e, se falhar ou demorar mais de 3 s, passa para o
+próximo; o que falhou vai para o fim da fila por 10 minutos. Se nenhum entregar, o link original fica como está. De hora em hora, e quando um link falha em todos, ele testa
+posts conhecidos: se nenhum serviço da rede funcionar em duas conferências com 5 minutos de intervalo, avisa no canal
+`linkAlerts.channelId` do `config.json` (vazio = só no log), e avisa de novo quando voltar.
 
 No painel (`/painel` → 🔗 Links) dá para escolher quais redes corrigir em cada servidor (as três vêm ligadas) e o serviço do X. O resto abaixo (modos, alcance, `/links`, edição/exclusão) vale para as três.
 

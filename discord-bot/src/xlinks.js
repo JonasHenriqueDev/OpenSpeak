@@ -1,6 +1,8 @@
 // Correção de links para a prévia funcionar no Discord: X/Twitter (fxtwitter.com por
-// padrão, só em posts com vídeo), TikTok (kktiktok.com ou tnktok.com, o que
-// estiver entregando o vídeo; álbuns de fotos no tnktok.com) e reels/posts do Instagram (kkinstagram.com). O envio (resposta ou webhook) fica no bot.js.
+// padrão, só em posts com vídeo), TikTok e reels/posts do Instagram. Cada rede
+// tem vários serviços (src/embeds.js) e o bot usa um que esteja entregando a mídia. O envio (resposta ou webhook) fica no bot.js.
+
+import { EMBED_SERVICES } from './embeds.js';
 
 /** Serviços aceitos (menu do painel). */
 export const LINK_SERVICES = ['fxtwitter.com', 'fixupx.com', 'vxtwitter.com'];
@@ -14,8 +16,8 @@ export const LINK_SCOPES = ['usuarios', 'todos'];
 /** Redes corrigidas (cada servidor escolhe no painel; todas ligadas por padrão). */
 export const LINK_NETWORKS = {
   x: { label: 'X/Twitter', emoji: '🐦', description: 'posts com vídeo do x.com/twitter.com → fxtwitter (ou o serviço escolhido)' },
-  tiktok: { label: 'TikTok', emoji: '🎵', description: 'vídeos → kktiktok.com ou tnktok.com (o que estiver no ar), álbuns de fotos → tnktok.com' },
-  instagram: { label: 'Instagram', emoji: '📸', description: 'reels e posts → kkinstagram.com' },
+  tiktok: { label: 'TikTok', emoji: '🎵', description: 'vídeos e álbuns de fotos → tnktok, tiktokez ou outro que estiver no ar' },
+  instagram: { label: 'Instagram', emoji: '📸', description: 'reels e posts → kkinstagram ou outro que estiver no ar' },
 };
 
 export const DEFAULT_LINK_SETTINGS = Object.freeze({
@@ -37,7 +39,7 @@ export function linksApplyTo(settings, userChoice) {
  * Grupos: 1 = "<" antes (link sem prévia, de propósito), 2 = usuário, 3 = id, 4 = resto do caminho.
  * A query e o fragmento (rastreio: ?s=20, ?t=...) são descartados.
  */
-const X_LINK = /(<)?https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(\w{1,15}|i\/web|i)\/status(?:es)?\/(\d{1,25})((?:\/[\w.-]+)*)\/?(?:\?[^\s<>#]*)?(?:#[^\s<>]*)?/gi;
+const X_LINK = /(?<!url=)(<)?https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(\w{1,15}|i\/web|i)\/status(?:es)?\/(\d{1,25})((?:\/[\w.-]+)*)\/?(?:\?[^\s<>#]*)?(?:#[^\s<>]*)?/gi;
 
 /** Junta as configurações de um servidor com o padrão (tudo desligado). */
 export function linkSettings(saved) {
@@ -52,104 +54,22 @@ export function linkSettings(saved) {
 }
 
 /**
- * TikTok: https://(www.|m.|vm.|vt.)tiktok.com/<caminho> (vídeo, foto ou link curto) -> kktiktok.com
- * ou tnktok.com, o que o TikTokHostChecker confirmar. Nenhum dos dois é estável: o tnktok às
- * vezes devolve um "vídeo" de 20 bytes que não toca, e o kktiktok já ficou fora do ar (504).
- * Links /photo/ vão sempre para o tnktok, porque o kktiktok só mostra a primeira foto do álbum.
+ * TikTok: https://(www.|m.|vm.|vt.)tiktok.com/<caminho> (vídeo, foto ou link curto).
  * Links curtos (vm./vt.) viram <serviço>/t/<código>. Rastreio (?…) sai.
  * Grupos: 1 = "<", 2 = subdomínio, 3 = caminho.
  */
-const TIKTOK_LINK = /(<)?https?:\/\/(?:(vm|vt)\.|www\.|m\.)?tiktok\.com\/([\w@.\/-]*[\w\/])(?:\?[^\s<>#]*)?(?:#[^\s<>]*)?/gi;
+const TIKTOK_LINK = /(?<!url=)(<)?https?:\/\/(?:(vm|vt)\.|www\.|m\.)?tiktok\.com\/([\w@.\/-]*[\w\/])(?:\?[^\s<>#]*)?(?:#[^\s<>]*)?/gi;
 
 /**
  * Instagram: reels, posts e IGTV (com ou sem o perfil antes) -> kkinstagram.com, que só pede
  * "uu" antes de instagram.com. Rastreio (?igsh=…) sai. Grupos: 1 = "<", 2 = tipo, 3 = código.
  */
-const INSTAGRAM_LINK = /(<)?https?:\/\/(?:www\.|m\.)?instagram\.com\/(?:[\w.]+\/)?(reels?|p|tv)\/([\w-]+)\/?(?:\?[^\s<>#]*)?(?:#[^\s<>]*)?/gi;
-
-/** Serviços de vídeo do TikTok, e o usado quando nenhum pôde ser confirmado. */
-export const TIKTOK_HOSTS = ['kktiktok.com', 'tnktok.com'];
-const TIKTOK_FALLBACK = 'tnktok.com';
+const INSTAGRAM_LINK = /(?<!url=)(<)?https?:\/\/(?:www\.|m\.)?instagram\.com\/(?:[\w.]+\/)?(reels?|p|tv)\/([\w-]+)\/?(?:\?[^\s<>#]*)?(?:#[^\s<>]*)?/gi;
 
 /** Caminho do link no serviço (sem domínio), ou null se não é vídeo, foto ou link curto. */
 function tiktokPath(sub, path) {
   if (!sub && !/(^|\/)(video|photo|v|t)\//i.test(path)) return null;
   return `${sub && !/^t\//i.test(path) ? 't/' : ''}${path}`;
-}
-
-const isTikTokAlbum = path => /(^|\/)photo\//i.test(path);
-
-/** Caminhos do TikTok que precisam de escolha de serviço (sem os entre < >, álbuns ou repetidos). */
-export function tiktokPaths(content) {
-  const paths = [];
-  for (const [, angle, sub, raw] of String(content ?? '').matchAll(TIKTOK_LINK)) {
-    const path = angle ? null : tiktokPath(sub, raw);
-    if (path && !isTikTokAlbum(path) && !paths.includes(path)) paths.push(path);
-  }
-  return paths;
-}
-
-/**
- * Descobre qual serviço está entregando o vídeo agora: pede o link a todos ao mesmo tempo e
- * fica com o primeiro que devolver um vídeo de verdade (direto ou pelo og:video da página).
- * `host(path)` devolve o domínio ou null (nenhum confirmou). Só acerto fica em cache.
- */
-export class TikTokHostChecker {
-  constructor({ fetch: fetchFn = globalThis.fetch, timeoutMs = 8000, ttlMs = 10 * 60_000, max = 200, now = Date.now } = {}) {
-    Object.assign(this, { fetch: fetchFn, timeoutMs, ttlMs, max, now });
-    this.cache = new Map(); // caminho -> { at, pending: Promise<string|null> }
-  }
-
-  host(path) {
-    const hit = this.cache.get(path);
-    if (hit && this.now() - hit.at < this.ttlMs) return hit.pending;
-    const pending = this.lookup(path);
-    const entry = { at: this.now(), pending };
-    this.cache.delete(path);
-    this.cache.set(path, entry);
-    pending.then(h => { if (h === null && this.cache.get(path) === entry) this.cache.delete(path); });
-    while (this.cache.size > this.max) this.cache.delete(this.cache.keys().next().value);
-    return pending;
-  }
-
-  async lookup(path) {
-    const stop = new AbortController(); // achou um: larga os outros
-    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(this.timeoutMs)]);
-    try {
-      return await Promise.any(TIKTOK_HOSTS.map(async host => {
-        if (!await this.delivers(`https://${host}/${path}`, signal)) throw new Error('sem vídeo');
-        return host;
-      }));
-    } catch {
-      return null;
-    } finally {
-      stop.abort();
-    }
-  }
-
-  async delivers(url, signal, page = true) {
-    // Sem "Discordbot" no nome, esses serviços mandam para o site em vez de entregar a prévia.
-    const res = await this.fetch(url, { signal, headers: { 'user-agent': 'FrisquilaBot/1.0 (link preview; like Discordbot)' } });
-    const type = res.headers.get('content-type') ?? '';
-    if (res.ok && /^video\//i.test(type)) return hasBytes(res, MIN_VIDEO_BYTES);
-    if (!res.ok || !page || !/^text\/html/i.test(type)) {
-      await res.body?.cancel();
-      return false;
-    }
-    const tag = /<meta[^>]*property="og:video"[^>]*>/i.exec(await res.text())?.[0];
-    const video = /content="(https:\/\/[^"]+)"/i.exec(tag ?? '')?.[1].replaceAll('&amp;', '&');
-    return video ? this.delivers(video, signal, false) : false;
-  }
-}
-
-/** Menos que isto não é vídeo (o tnktok já devolveu "vídeos" de 20 bytes). */
-const MIN_VIDEO_BYTES = 4096;
-
-/** O corpo tem pelo menos `min` bytes? Para de baixar assim que souber. */
-async function hasBytes(res, min) {
-  let size = 0;
-  for await (const chunk of res.body ?? []) if ((size += chunk.length) >= min) return true;
-  return false;
 }
 
 /** Ids dos posts do X no texto (sem os entre < >, sem repetidos). */
@@ -233,15 +153,21 @@ export class XMediaChecker {
  * para não ter prévia), assim como os posts do X cujo id está em `keepX` (sem vídeo).
  * `videoIndex` (Map id -> N): posts que começam por foto ganham /video/N, a não ser que o
  * link já aponte para uma mídia (link copiado do vídeo sempre leva a um vídeo).
- * `tiktokHost` (Map caminho -> domínio): serviço confirmado para cada vídeo do TikTok.
+ * `fixed` (Map "rede:caminho" -> link): link já conferido de cada post. null (nenhum serviço
+ * entregou) deixa o original; sem conferência, vale o primeiro serviço da rede. `targets` da resposta são os posts achados ({network, path}), para conferir.
  * Devolve o texto novo e a lista de links trocados (sem repetidos).
  */
-export function rewriteLinks(content, settings = DEFAULT_LINK_SETTINGS, { keepX, videoIndex, tiktokHost } = {}) {
+export function rewriteLinks(content, settings = DEFAULT_LINK_SETTINGS, { keepX, videoIndex, fixed } = {}) {
   const service = settings.service ?? DEFAULT_LINK_SETTINGS.service;
   const networks = settings.networks ?? DEFAULT_LINK_SETTINGS.networks;
   const links = [];
-  const keep = (match, angle, link) => {
+  const targets = [];
+  const keep = (match, angle, network, path, first) => {
     if (angle) return match;
+    if (!targets.some(t => t.network === network && t.path === path)) targets.push({ network, path });
+    const checked = fixed?.get(`${network}:${path}`);
+    if (checked === null) return match;
+    const link = checked ?? first;
     if (!links.includes(link)) links.push(link);
     return link;
   };
@@ -253,7 +179,8 @@ export function rewriteLinks(content, settings = DEFAULT_LINK_SETTINGS, { keepX,
       const asked = /^\/video\/(\d+)$/i.exec(rest);
       // Sem mídia no link, ou /video/N que na verdade é uma das fotos antes do vídeo.
       const media = first && (!rest || (asked && Number(asked[1]) < first)) ? `/video/${first}` : rest;
-      return keep(m, angle, `https://${service}/${user}/status/${id}${media}`);
+      const path = `${user}/status/${id}${media}`;
+      return keep(m, angle, 'x', path, `https://${service}/${path}`);
     });
   }
   if (networks.tiktok) {
@@ -261,14 +188,16 @@ export function rewriteLinks(content, settings = DEFAULT_LINK_SETTINGS, { keepX,
       // Só vídeo, foto ou link curto (vm./vt., /t/…): perfil e página inicial ficam como estão.
       const path = tiktokPath(sub, raw);
       if (!path) return m;
-      const host = isTikTokAlbum(path) ? 'tnktok.com' : tiktokHost?.get(path) ?? TIKTOK_FALLBACK;
-      return keep(m, angle, `https://${host}/${path}`);
+      return keep(m, angle, 'tiktok', path, EMBED_SERVICES.tiktok[0].url(path));
     });
   }
   if (networks.instagram) {
-    text = text.replace(INSTAGRAM_LINK, (m, angle, kind, code) => keep(m, angle, `https://kkinstagram.com/${kind.toLowerCase()}/${code}/`));
+    text = text.replace(INSTAGRAM_LINK, (m, angle, kind, code) => {
+      const path = `${kind.toLowerCase()}/${code}/`;
+      return keep(m, angle, 'instagram', path, EMBED_SERVICES.instagram[0].url(path));
+    });
   }
-  return { content: text, links };
+  return { content: text, links, targets };
 }
 
 /** Só X/Twitter (compatibilidade). */
@@ -278,6 +207,13 @@ export function rewriteXLinks(content, service = DEFAULT_LINK_SETTINGS.service) 
 
 /** Limite de texto de uma mensagem no Discord. */
 export const MAX_CONTENT = 2000;
+
+/** Um link por linha, sem passar do limite do Discord (os que não cabem ficam de fora). */
+export function joinLinks(links) {
+  let text = '';
+  for (const link of links) if (text.length + link.length < MAX_CONTENT) text += (text && '\n') + link;
+  return text;
+}
 
 /**
  * Como corrigir a mensagem: 'webhook' (apaga e reenvia como o autor), 'reply'

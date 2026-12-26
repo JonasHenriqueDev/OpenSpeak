@@ -29,6 +29,8 @@ export function readState(file, log = () => {}) {
     links: state.links, // formato antigo (só migração)
     // Por usuário do Discord: { links: true/false } (escolha do /links; vale em todos os servidores).
     users: object(state.users),
+    // Rede -> desde quando nenhum serviço de prévia funciona (já avisado).
+    linksDown: object(state.linksDown),
   };
 }
 

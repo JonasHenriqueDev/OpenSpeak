@@ -23,6 +23,10 @@
     "onEnd": "edit"
   },
 
+  "linkAlerts": {
+    "channelId": ""
+  },
+
   "presence": {
     "enabled": false,
     "live": "{quem} transmitindo {app}",

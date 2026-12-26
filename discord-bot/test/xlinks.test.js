@@ -59,7 +59,7 @@ test('nome do webhook aceito pelo Discord', () => {
   assert.doesNotMatch(webhookName('clyde'), /clyde/i);
 });
 
-test('TikTok vira tnktok.com sem serviço confirmado e Instagram vira kkinstagram.com (reel, post)', async () => {
+test('TikTok vira tnktok.com por padrão e Instagram vira kkinstagram.com (reel, post)', async () => {
   const { rewriteLinks, linkSettings } = await import('../src/xlinks.js');
   const s = linkSettings({});
   const cases = [
@@ -158,47 +158,23 @@ test('post do X que começa por foto aponta direto para o vídeo', async () => {
   assert.equal(await checker.videoIndex('9'), 0);
 });
 
-test('TikTok usa o serviço confirmado, menos em álbum de fotos', async () => {
-  const { rewriteLinks, tiktokPaths } = await import('../src/xlinks.js');
-  const text = 'https://vt.tiktok.com/ZSa/ https://www.tiktok.com/@a/video/1?x=1 https://www.tiktok.com/@a/photo/2 https://tiktok.com/@a <https://vt.tiktok.com/ZSb/>';
-  assert.deepEqual(tiktokPaths(text), ['t/ZSa/', '@a/video/1']);
-  const tiktokHost = new Map([['t/ZSa/', 'kktiktok.com'], ['@a/photo/2', 'kktiktok.com']]);
-  assert.deepEqual(rewriteLinks(text, linkSettings({}), { tiktokHost }).links,
-    ['https://kktiktok.com/t/ZSa/', 'https://tnktok.com/@a/video/1', 'https://tnktok.com/@a/photo/2']);
+test('link conferido entra no lugar do padrão, e os posts achados voltam em targets', async () => {
+  const { rewriteLinks } = await import('../src/xlinks.js');
+  const text = 'https://vt.tiktok.com/ZSa/ https://www.tiktok.com/@a/photo/2 https://instagram.com/reels/R1/?igsh=1 https://x.com/a/status/1?s=20 <https://vt.tiktok.com/ZSb/>';
+  const { targets } = rewriteLinks(text, linkSettings({}));
+  assert.deepEqual(targets.map(t => `${t.network}:${t.path}`).sort(), ['instagram:reels/R1/', 'tiktok:@a/photo/2', 'tiktok:t/ZSa/', 'x:a/status/1']);
+  const fixed = new Map([['tiktok:t/ZSa/', 'https://tiktokez.com/t/ZSa/'], ['x:a/status/1', 'https://vxtwitter.com/a/status/1']]);
+  assert.equal(rewriteLinks(text, linkSettings({}), { fixed }).content,
+    'https://tiktokez.com/t/ZSa/ https://tnktok.com/@a/photo/2 https://kkinstagram.com/reels/R1/ https://vxtwitter.com/a/status/1 <https://vt.tiktok.com/ZSb/>');
 });
 
-test('TikTokHostChecker escolhe quem entrega vídeo de verdade', async () => {
-  const { TikTokHostChecker } = await import('../src/xlinks.js');
-  const page = () => new Response('<meta property="og:video" content="https://cdn.test/v.mp4?a=1&amp;b=2"/>', { headers: { 'content-type': 'text/html' } });
-  const video = size => () => new Response(new Uint8Array(size), { headers: { 'content-type': 'video/mp4' } });
-  const down = () => new Response('erro', { status: 504, headers: { 'content-type': 'text/html' } });
-  const make = (kk, tnk, mp4, extra = {}) => {
-    const urls = [];
-    const checker = new TikTokHostChecker({ ...extra, fetch: async url => {
-      urls.push(url);
-      return (url.includes('kktiktok') ? kk : url.includes('tnktok') ? tnk : mp4)();
-    } });
-    return { checker, urls };
-  };
-  // kktiktok fora do ar: tnktok, conferindo o MP4 da página.
-  const a = make(down, page, video(9000));
-  assert.equal(await a.checker.host('t/A/'), 'tnktok.com');
-  assert.ok(a.urls.includes('https://cdn.test/v.mp4?a=1&b=2'));
-  const before = a.urls.length;
-  await a.checker.host('t/A/');
-  assert.equal(a.urls.length, before, 'cache');
-  // tnktok com vídeo vazio de 20 bytes: kktiktok, que entrega o MP4 direto.
-  assert.equal(await make(video(9000), page, video(20)).checker.host('t/B/'), 'kktiktok.com');
-  // Nenhum funciona: null, e tenta de novo na próxima.
-  const c = make(down, () => { throw new Error('rede'); }, down);
-  assert.equal(await c.checker.host('t/C/'), null);
-  await c.checker.host('t/C/');
-  assert.equal(c.urls.length, 4);
-  // Acerto vencido é conferido de novo.
-  let now = 0;
-  const d = make(video(9000), down, down, { now: () => now, ttlMs: 100 });
-  await d.checker.host('t/D/');
-  now = 200;
-  await d.checker.host('t/D/');
-  assert.equal(d.urls.length, 4);
+test('nenhum serviço entregou: o link original fica; link do fixembed não é mexido', async () => {
+  const { joinLinks, rewriteLinks } = await import('../src/xlinks.js');
+  const text = 'https://vt.tiktok.com/ZSa/ https://x.com/a/status/1?s=20';
+  const { content, links } = rewriteLinks(text, linkSettings({}), { fixed: new Map([['tiktok:t/ZSa/', null]]) });
+  assert.equal(content, 'https://vt.tiktok.com/ZSa/ https://fxtwitter.com/a/status/1');
+  assert.deepEqual(links, ['https://fxtwitter.com/a/status/1']);
+  for (const site of ['x.com/a/status/1', 'www.tiktok.com/@a/video/1', 'www.instagram.com/reel/A1/'])
+    assert.deepEqual(rewriteLinks(`https://fixembed.app/embed?url=https://${site}`, linkSettings({})).links, []);
+  assert.equal(joinLinks(['a'.repeat(1500), 'b'.repeat(600), 'c']), `${'a'.repeat(1500)}\nc`);
 });
